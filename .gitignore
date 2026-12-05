@@ -1,0 +1,20 @@
+# Secrets and private keys: generated per deployment, never committed
+infra/docker-host/secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Integrity manifests depend on the (secret) HMAC keys of each deployment
+infra/docker-host/services/*/integrity/
+
+# Local environment
+infra/docker-host/.env
+
+# Node
+node_modules/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
