@@ -1,0 +1,2 @@
+# <file relative to this folder>   <path inside the container>
+config/pki.conf                    /etc/cc/pki.conf

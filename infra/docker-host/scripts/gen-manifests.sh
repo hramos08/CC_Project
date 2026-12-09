@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")/.."
 INTEGRITY=../common/integrity/integrity.sh
 
-services=${*:-"db ejbca-db app nginx ssh"}
+services=${*:-"root-ca ejbca ejbca-db db app nginx ssh"}
 
 for svc in $services; do
   dir="services/$svc"

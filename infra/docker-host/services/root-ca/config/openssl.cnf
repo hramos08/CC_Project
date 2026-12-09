@@ -1,0 +1,76 @@
+# OpenSSL configuration of the offline CC Root CA.
+# The private key never leaves the SoftHSM2 token: OpenSSL uses it through the
+# pkcs11-provider (PKCS#11 URI "pkcs11:token=cc-root;object=cc-root-key").
+
+openssl_conf = openssl_init
+
+[ openssl_init ]
+providers = provider_sect
+
+[ provider_sect ]
+default = default_sect
+pkcs11  = pkcs11_sect
+
+[ default_sect ]
+activate = 1
+
+[ pkcs11_sect ]
+pkcs11-module-path      = /usr/lib/softhsm/libsofthsm2.so
+# Replaced at run time by root-ca.sh with the PIN from the Docker secret, in a
+# copy of this file on the tmpfs /tmp (mode 0600), so the PIN is never on a
+# command line. (The "file:" form of pkcs11-provider 1.0 was rejected by C_Login.)
+pkcs11-module-token-pin = __PIN__
+activate = 1
+
+# ---------------------------------------------------------------------------
+[ ca ]
+default_ca = root_ca
+
+[ root_ca ]
+dir              = /var/lib/root-ca
+database         = $dir/index.txt          # the Root CA's certificate database
+serial           = $dir/serial
+crlnumber        = $dir/crlnumber
+new_certs_dir    = $dir/certs
+certificate      = $dir/cc-root-ca.pem
+default_md       = sha384
+default_days     = 1825
+default_crl_days = 365
+policy           = policy_issuing
+preserve         = yes                      # keep the DN order of the request (EJBCA)
+unique_subject   = no
+copy_extensions  = none                     # extensions come only from this file
+crl_extensions   = crl_ext
+email_in_dn      = no
+
+[ policy_issuing ]
+countryName      = match
+organizationName = match
+commonName       = supplied
+
+# ---------------------------------------------------------------------------
+[ req ]
+distinguished_name = req_dn
+prompt             = no
+
+[ req_dn ]
+C  = PT
+O  = CC Lab
+CN = CC Root CA
+
+# Self-signed Root CA certificate
+[ v3_root ]
+subjectKeyIdentifier = hash
+basicConstraints     = critical, CA:true
+keyUsage             = critical, keyCertSign, cRLSign
+
+# Issuing CA certificate (signed by the root): cannot create further sub-CAs
+[ v3_issuing ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:true, pathlen:0
+keyUsage               = critical, digitalSignature, keyCertSign, cRLSign
+crlDistributionPoints  = URI:http://pki.cc.local:8080/ejbca/publicweb/webdist/certdist?cmd=crl&issuer=CN%3DCC%20Root%20CA%2CO%3DCC%20Lab%2CC%3DPT
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

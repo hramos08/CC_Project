@@ -8,6 +8,12 @@ infra/docker-host/secrets/
 # Integrity manifests depend on the (secret) HMAC keys of each deployment
 infra/docker-host/services/*/integrity/
 
+# PKI outputs of each deployment (CA certificates, CRLs, CA-DB integrity baseline, backups)
+infra/docker-host/pki/trust/
+infra/docker-host/pki/state/
+infra/docker-host/pki/backups/
+infra/docker-host/pki/ceremony/
+
 # Local environment
 infra/docker-host/.env
 

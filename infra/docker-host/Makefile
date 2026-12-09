@@ -7,11 +7,12 @@
 SHELL   := /bin/bash
 COMPOSE := docker compose
 SVC     ?=
-ALL_SVC := db ejbca-db app nginx ssh
+ALL_SVC := ejbca ejbca-db db app nginx ssh
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env secrets secrets-force manifests build up up-pki down restart \
-        ps logs shell verify test clean
+.PHONY: help setup env secrets secrets-force manifests build up down restart \
+        ps logs shell verify test clean pki-setup pki-issue pki-revoke pki-root-crl \
+        pki-integrity pki-backup pki-test pki-reset ceremony
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,11 +42,8 @@ build: ## Build the images
 up: ## Build if needed and start the stack (or SVC=<service>)
 	$(COMPOSE) up -d --build $(SVC)
 
-up-pki: ## Start the stack including EJBCA (profile pki)
-	$(COMPOSE) --profile pki up -d --build
-
 down: ## Stop and remove the containers (volumes are kept)
-	$(COMPOSE) --profile pki down
+	$(COMPOSE) down
 
 restart: ## Restart the stack (or SVC=<service>)
 	$(COMPOSE) restart $(SVC)
@@ -53,7 +51,7 @@ restart: ## Restart the stack (or SVC=<service>)
 # --- Inspection -------------------------------------------------------------
 
 ps: ## Containers, status and health
-	@$(COMPOSE) --profile pki ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+	@$(COMPOSE) ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 
 logs: ## Follow logs (all, or SVC=<service>)
 	$(COMPOSE) logs -f --tail 100 $(SVC)
@@ -71,8 +69,41 @@ verify: ## Run the integrity check now in every running container
 test: ## Run the base infrastructure tests
 	@scripts/test-base.sh
 
+# --- PKI --------------------------------------------------------------------
+# Example: make pki-issue NAME=nginx TYPE=server CN=www.cc.local SAN="dns:www.cc.local"
+
+pki-setup: ## Build the PKI (root ceremony, Issuing CA, profiles, admin cert)
+	$(COMPOSE) up -d ejbca
+	@pki/setup-ca.sh
+
+pki-issue: ## Issue a TLS cert: NAME= TYPE=server|client CN= SAN="dns:x ip:y"
+	@[ -n "$(NAME)" ] && [ -n "$(CN)" ] || { echo 'usage: make pki-issue NAME=<service> TYPE=server|client CN=<name> SAN="dns:<name> ..."'; exit 1; }
+	@pki/issue-cert.sh $(NAME) $(or $(TYPE),server) $(CN) $(SAN)
+
+pki-revoke: ## Revoke the certificate of a service: NAME= [REASON=1]
+	@[ -n "$(NAME)" ] || { echo "usage: make pki-revoke NAME=<service> [REASON=<code>]"; exit 1; }
+	@pki/revoke-cert.sh $(NAME) $(or $(REASON),5)
+
+pki-root-crl: ## Offline root ceremony: new root CRL, published via EJBCA
+	@pki/root-crl.sh
+
+ceremony: ## Run a root CA command offline: make ceremony CMD=status
+	$(COMPOSE) run --rm root-ca $(or $(CMD),status)
+
+pki-integrity: ## Verify the CA database against its sealed baseline
+	@pki/ca-db-integrity.sh verify
+
+pki-backup: ## pg_dump of the CA database + HMAC
+	@pki/ca-db-integrity.sh backup
+
+pki-test: ## Run the PKI tests
+	@pki/test-pki.sh
+
+pki-reset: ## Delete the whole PKI (asks first)
+	@pki/reset.sh
+
 # --- Cleanup ----------------------------------------------------------------
 
 clean: ## Stop the stack AND delete the volumes (database data is lost)
-	@read -p "Delete the containers and ALL volumes (databases, SoftHSM tokens)? [y/N] " a; \
-	 [ "$$a" = y ] && $(COMPOSE) --profile pki down -v || echo "cancelled"
+	@read -p "Delete the containers and ALL volumes (databases, CA keys)? [y/N] " a; \
+	 [ "$$a" = y ] && $(COMPOSE) --profile ceremony down -v || echo "cancelled"

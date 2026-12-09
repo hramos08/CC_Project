@@ -29,8 +29,8 @@ After any intended configuration change: `scripts/gen-manifests.sh <service>` an
 `docker compose restart <service>`. Without that, the container refuses to start
 and the healthcheck reports it as `unhealthy`.
 
-The EJBCA container is in the `pki` profile until step 1 is done:
-`docker compose --profile pki up -d`.
+PKI (CC Root CA offline in SoftHSM2, CC Issuing CA in EJBCA): see
+[pki/README.md](pki/README.md). First time: `make pki-setup`.
 
 ## Layout
 
@@ -47,7 +47,8 @@ The EJBCA container is in the `pki` profile until step 1 is done:
 
 | Container | ca_zone 10.10.0.0/24 | dmz 10.20.0.0/24 | internal_zone 10.30.0.0/24 | Published |
 |---|---|---|---|---|
-| ejbca | 10.10.0.10 | | | none |
+| ejbca (alias `pki.cc.local`) | 10.10.0.10 | | | none |
+| root-ca | no network (offline, run only for ceremonies) | | | none |
 | ejbca-db | 10.10.0.20 | | | none |
 | nginx | 10.10.0.30 (OCSP) | 10.20.0.10 | | 8080 (443 in step 3) |
 | app | | 10.20.0.20 | 10.30.0.30 (PostgreSQL) | none |

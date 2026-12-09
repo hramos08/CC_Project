@@ -4,9 +4,11 @@
 FROM postgres:17.12-trixie
 
 COPY --from=common --chmod=0555 integrity/ /opt/integrity/
+COPY --chmod=0555 pg-start.sh /opt/cc/pg-start.sh
 
-# The original entrypoint is wrapped: configuration integrity is verified first.
-ENTRYPOINT ["/opt/integrity/entrypoint.sh", "docker-entrypoint.sh"]
+# The original entrypoint is wrapped: configuration integrity is verified first,
+# then the TLS key is prepared (pg-start.sh) and docker-entrypoint.sh runs.
+ENTRYPOINT ["/opt/integrity/entrypoint.sh", "/opt/cc/pg-start.sh"]
 CMD ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
 
 # Periodic check: configuration integrity + database accepting connections.
