@@ -165,9 +165,15 @@ sudo make pki-test
 ```bash
 cd ~/CC_Project/infra/internal-vm
 sudo ADMIN_PUBKEY=~/cc_admin.pub ./provision.sh
+sudo ./tls.sh request            # ORG-DB TLS certificate from EJBCA (asks for the password of cc on the CA VM, then sudo)
 sudo cat /etc/cc/secrets/db_app_rw_password; echo; sudo cat /etc/cc/secrets/db_app_ro_password   # for step 7
 sudo ./test.sh
 ```
+
+`tls.sh request` makes the key and CSR here, signs the CSR on the CA VM over
+SSH (`cc@10.10.0.10`, flow 7) and installs the certificate; the private key never
+leaves the Internal VM. Until then PostgreSQL uses a temporary self-signed
+certificate (still TLS only). Keep `/etc/cc/tls/db/ca.pem`: the app needs it (step 3).
 
 ## 7. DMZ VM
 
