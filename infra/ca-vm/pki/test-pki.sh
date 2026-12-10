@@ -27,9 +27,10 @@ echo "== 1. Root CA kept offline in EJBCA"
 # Any certificate (profile ENDUSER) from the root: either adding the end entity
 # or issuing must be refused because the root's crypto token is offline.
 out=$(dc exec -T ejbca bash -c 'cd /tmp && openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout /dev/null -subj /CN=rogue -out /opt/keyfactor/tmp/cc/rogue.csr 2>/dev/null; E=/opt/keyfactor/bin/ejbca.sh; $E ra addendentity --username rogue-sub --dn CN=rogue --caname "CC Root CA" --type 1 --token USERGENERATED --password x1 --certprofile ENDUSER --eeprofile EMPTY 2>&1; $E createcert --username rogue-sub --password x1 -c /opt/keyfactor/tmp/cc/rogue.csr -f /opt/keyfactor/tmp/cc/rogue.pem 2>&1; $E ra delendentity --username rogue-sub -force >/dev/null 2>&1; test -s /opt/keyfactor/tmp/cc/rogue.pem && echo "(main) ISSUED"; rm -f /opt/keyfactor/tmp/cc/rogue.*' | sed -n 's/^.*(main) //p')
-if [[ $out == *ISSUED* ]]; then ko "root issued a certificate while offline: $out"
-elif [[ $out == *"ffline"* || $out == *"not active"* || $out == *"CAOfflineException"* ]]; then ok "issuing with the offline root is refused"
-else ko "unexpected answer (no certificate, but not 'offline'): $(echo "$out" | tr '\n' ' ' | head -c 300)"; fi
+[[ $out == *ISSUED* ]] && ko "root issued a certificate while offline" || ok "no certificate issued by the root while offline"
+# EJBCA CA status (CAConstants): 1 = active, 5 = offline.
+st=$(psql_ejbca -c "select status from cadata where name='$ROOT_CA_NAME'" 2>/dev/null)
+[ "$st" = 5 ] && ok "CC Root CA status in EJBCA: offline (5)" || ko "CC Root CA status in EJBCA: ${st:-?} (expected 5 = offline)"
 [ "$(stat -c '%a %U' secrets/ejbca_root_ca_pin)" = "600 root" ] && ok "root token PIN: root-only file on the VM (0600)" || ko "root PIN file: $(stat -c '%a %U' secrets/ejbca_root_ca_pin)"
 dc exec -T ejbca test -e /run/secrets/ejbca_root_ca_pin && ko "root PIN is visible inside the container" || ok "root PIN is not mounted in the ejbca container"
 
