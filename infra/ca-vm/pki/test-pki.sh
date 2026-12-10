@@ -24,8 +24,12 @@ ocsp_status() {
 }
 
 echo "== 1. Root CA kept offline in EJBCA"
-out=$(dc exec -T ejbca bash -c 'cd /tmp && openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout /dev/null -subj /CN=rogue -out /opt/keyfactor/tmp/cc/rogue.csr 2>/dev/null; E=/opt/keyfactor/bin/ejbca.sh; $E ra addendentity --username rogue-sub --dn CN=rogue --caname "CC Root CA" --type 1 --token USERGENERATED --password x1 --certprofile SUBCA --eeprofile EMPTY >/dev/null 2>&1; $E createcert --username rogue-sub --password x1 -c /opt/keyfactor/tmp/cc/rogue.csr -f /opt/keyfactor/tmp/cc/rogue.pem 2>&1; $E ra delendentity --username rogue-sub -force >/dev/null 2>&1' | sed -n 's/^.*(main) //p')
-[[ $out == *"ffline"* || $out == *"not active"* || $out == *"CAOfflineException"* ]] && ok "issuing with the offline root is refused" || ko "root issued while offline: $out"
+# Any certificate (profile ENDUSER) from the root: either adding the end entity
+# or issuing must be refused because the root's crypto token is offline.
+out=$(dc exec -T ejbca bash -c 'cd /tmp && openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout /dev/null -subj /CN=rogue -out /opt/keyfactor/tmp/cc/rogue.csr 2>/dev/null; E=/opt/keyfactor/bin/ejbca.sh; $E ra addendentity --username rogue-sub --dn CN=rogue --caname "CC Root CA" --type 1 --token USERGENERATED --password x1 --certprofile ENDUSER --eeprofile EMPTY 2>&1; $E createcert --username rogue-sub --password x1 -c /opt/keyfactor/tmp/cc/rogue.csr -f /opt/keyfactor/tmp/cc/rogue.pem 2>&1; $E ra delendentity --username rogue-sub -force >/dev/null 2>&1; test -s /opt/keyfactor/tmp/cc/rogue.pem && echo "(main) ISSUED"; rm -f /opt/keyfactor/tmp/cc/rogue.*' | sed -n 's/^.*(main) //p')
+if [[ $out == *ISSUED* ]]; then ko "root issued a certificate while offline: $out"
+elif [[ $out == *"ffline"* || $out == *"not active"* || $out == *"CAOfflineException"* ]]; then ok "issuing with the offline root is refused"
+else ko "unexpected answer (no certificate, but not 'offline'): $(echo "$out" | tr '\n' ' ' | head -c 300)"; fi
 [ "$(stat -c '%a %U' secrets/ejbca_root_ca_pin)" = "600 root" ] && ok "root token PIN: root-only file on the VM (0600)" || ko "root PIN file: $(stat -c '%a %U' secrets/ejbca_root_ca_pin)"
 dc exec -T ejbca test -e /run/secrets/ejbca_root_ca_pin && ko "root PIN is visible inside the container" || ok "root PIN is not mounted in the ejbca container"
 
@@ -40,9 +44,10 @@ d=$(stat -c '%a' secrets)
 echo "== 3. CA services not exposed"
 ss -Hltn 'sport = :5432' | grep -q '127.0.0.1:5432' && ! ss -Hltn 'sport = :5432' | grep -qv '127.0.0.1:5432' \
   && ok "EJBCA-DB listens only on 127.0.0.1" || ko "EJBCA-DB listen: $(ss -Hltn 'sport = :5432')"
-nft list chain inet cc_host input | grep -q 'policy drop' && ok "host firewall: input policy drop" || ko "host firewall input policy"
-nft list chain inet cc_host input | grep -q 'ip saddr 10.20.0.10 tcp dport 8080' && ok "8080 (OCSP/CRL) only from Nginx" || ko "8080 rule"
-nft list chain inet cc_host input | grep -q 'ip saddr 10.30.0.10 tcp dport { 22, 8443 }' && ok "8443/22 only from the SSH server (Internal VM)" || ko "8443 rule"
+hc=$(nft list chain inet cc_host input 2>/dev/null)   # once: "nft | grep -q" fails with pipefail (SIGPIPE)
+grep -q 'policy drop' <<<"$hc" && ok "host firewall: input policy drop" || ko "host firewall input policy"
+grep -q 'ip saddr 10.20.0.10 tcp dport 8080' <<<"$hc" && ok "8080 (OCSP/CRL) only from Nginx" || ko "8080 rule"
+grep -q 'ip saddr 10.30.0.10 tcp dport { 22, 8443 }' <<<"$hc" && ok "8443/22 only from the SSH server (Internal VM)" || ko "8443 rule"
 
 echo "== 4. Configuration integrity"
 out=$(dc exec -T ejbca sh /opt/integrity/integrity.sh verify 2>&1); [[ $out == "INTEGRITY OK"* ]] && ok "ejbca: $out" || ko "ejbca: $out"
@@ -103,8 +108,9 @@ body=$(curl -sk -L --cert-type P12 --cert "secrets/superadmin.p12:$(cat secrets/
   && ok "with the SuperAdmin certificate: admin home page (CA functions) is shown" || ko "with certificate: $(echo "$body" | sed 's/<[^>]*>//g' | tr -s ' \n' | head -c 200)"
 
 echo "== 12. EJBCA <-> EJBCA-DB: same VM, loopback only"
-line=$(journalctl -u postgresql@17-main --no-pager -n 500 2>/dev/null | grep "connection authorized: user=ejbca" | tail -1)
-[[ $line == *"127.0.0.1"* ]] && ok "EJBCA connects to 127.0.0.1 (same VM)" || ko "last EJBCA connection: ${line:-none}"
+# Debian's PostgreSQL logs to /var/log/postgresql, not the journal: ask the server.
+addr=$(psql_ejbca -c "select distinct coalesce(host(client_addr),'local') from pg_stat_activity where usename='ejbca'" 2>/dev/null | tr '\n' ' ')
+[[ $addr == "127.0.0.1 " ]] && ok "EJBCA's connections come from 127.0.0.1 (same VM)" || ko "EJBCA connections from: ${addr:-none}"
 out=$(PGCONNECT_TIMEOUT=3 psql "host=10.10.0.10 user=ejbca dbname=ejbca" -c 'select 1' 2>&1)
 [[ $out == *"refused"* || $out == *"could not connect"* ]] && ok "EJBCA-DB unreachable on the VM address 10.10.0.10" || ko "via 10.10.0.10: $out"
 

@@ -72,7 +72,8 @@ echo "== Listening sockets (host network)"
 if ss -Hltn 'sport = :3000' | grep -q '127.0.0.1:3000' && ! ss -Hltn 'sport = :3000' | grep -qv '127.0.0.1:3000'; then
   ok "app listens only on 127.0.0.1:3000 (reachable only from nginx)"
 else ko "app sockets: $(ss -Hltn 'sport = :3000')"; fi
-nft list chain inet cc_host input 2>/dev/null | grep -q 'policy drop' && ok "host firewall: input policy drop" || ko "host firewall input policy"
+hc=$(nft list chain inet cc_host input 2>/dev/null)   # once: "nft | grep -q" fails with pipefail (SIGPIPE)
+grep -q 'policy drop' <<<"$hc" && ok "host firewall: input policy drop" || ko "host firewall input policy"
 
 echo "== Network segmentation (through the Firewall VM)"
 expect_tcp nginx 127.0.0.1 3000 open      # nginx -> app (loopback)

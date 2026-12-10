@@ -94,8 +94,9 @@ kex=$(ssh -vv -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile
 pgrep -x sshd >/dev/null && ! [ -f /.dockerenv ] && ok "sshd runs natively on the VM (no container)" || ko "sshd not running natively"
 
 echo "== Host firewall"
-nft list chain inet cc_host input | grep -q 'policy drop' && ok "input policy drop" || ko "input policy is not drop"
-nft list chain inet cc_host input | grep -q 'ip saddr 10.20.0.10 tcp dport 5432' && ok "5432 only from the DMZ VM (10.20.0.10)" || ko "5432 rule missing"
+hc=$(nft list chain inet cc_host input 2>/dev/null)   # once: "nft | grep -q" fails with pipefail (SIGPIPE)
+grep -q 'policy drop' <<<"$hc" && ok "input policy drop" || ko "input policy is not drop"
+grep -q 'ip saddr 10.20.0.10 tcp dport 5432' <<<"$hc" && ok "5432 only from the DMZ VM (10.20.0.10)" || ko "5432 rule missing"
 
 echo
 echo "Result: $pass passed, $fail failed"
