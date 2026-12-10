@@ -1,3 +1,0 @@
-# <file relative to this folder>   <path inside the container>
-config/postgresql.conf             /etc/postgresql/postgresql.conf
-config/pg_hba.conf                 /etc/postgresql/pg_hba.conf

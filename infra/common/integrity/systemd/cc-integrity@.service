@@ -1,0 +1,9 @@
+# Periodic configuration integrity check of one native service on a VM.
+# A failure is logged as "INTEGRITY FAIL <file>" in the journal and the unit is
+# reported as failed (systemctl --failed), like an unhealthy container.
+[Unit]
+Description=Configuration integrity check (HMAC-SHA3-256) of %i
+
+[Service]
+Type=oneshot
+ExecStart=/opt/integrity/integrity.sh verify /etc/cc/integrity/%i.MANIFEST /etc/cc/integrity/%i.key

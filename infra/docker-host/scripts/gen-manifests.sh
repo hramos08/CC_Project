@@ -4,13 +4,13 @@
 #
 # Run it after every intended configuration change, then restart the service.
 #   scripts/gen-manifests.sh            # all services
-#   scripts/gen-manifests.sh nginx db   # only some
+#   scripts/gen-manifests.sh nginx      # only some
 set -eu
 
 cd "$(dirname "$0")/.."
 INTEGRITY=../common/integrity/integrity.sh
 
-services=${*:-"root-ca ejbca ejbca-db db app nginx ssh"}
+services=${*:-"app nginx"}
 
 for svc in $services; do
   dir="services/$svc"

@@ -1,0 +1,32 @@
+# OpenSSH on the Internal VM (10.30.0.10), native (not in a container). Base configuration.
+# Installed by vm-install.sh as /etc/ssh/sshd_config (root 0644).
+# Step 4 adds: TrustedUserCAKeys + AuthorizedPrincipalsFile, UsePAM + pam_limits
+# (maxsyslogins 5), AllowTcpForwarding local + PermitOpen 10.10.0.10:8443
+# (EJBCA admin UI) 10.10.0.10:22 (CA VM administration), MaxStartups.
+ListenAddress 10.30.0.10
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+AuthenticationMethods publickey
+AllowUsers admin
+
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com
+HostKeyAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com
+PubkeyAcceptedAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com
+
+LoginGraceTime 30
+MaxAuthTries 3
+MaxSessions 5
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no
+PermitTunnel no
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

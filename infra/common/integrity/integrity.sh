@@ -12,22 +12,26 @@
 #   ...
 #   #END <hmac of all the previous lines>
 #
-# LIST (input of `generate`) has one entry per line: "<path relative to BASEDIR> <path in the container>".
+# LIST (input of `generate`) has one entry per line: "<path relative to BASEDIR> <path in the container / VM> [mode]"
+# (the mode is used only by vm-install.sh).
 # Blank lines and lines starting with '#' are ignored.
 #
 # Defaults for `verify` (used by the entrypoint and the HEALTHCHECK):
 #   INTEGRITY_MANIFEST=/opt/integrity/manifest/MANIFEST
 #   INTEGRITY_KEY=/run/secrets/integrity_key
+# On the VMs the manifest and key are /etc/cc/integrity/<service>.{MANIFEST,key}
+# (see vm-install.sh) and are always passed explicitly.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 HMAC="$HERE/hmac-sha3-256.sh"
 
-# Messages go to stderr and, when we are not PID 1 (HEALTHCHECK, docker exec),
-# also to the stderr of PID 1 so that they show up in `docker logs`.
+# Messages go to stderr (the journal, on a VM). In a container, when we are not
+# PID 1 (HEALTHCHECK, docker exec), they also go to the stderr of PID 1 so that
+# they show up in `docker logs`.
 log() {
   echo "$*" >&2
-  if [ "$$" != 1 ] && [ -w /proc/1/fd/2 ]; then
+  if [ -f /.dockerenv ] && [ "$$" != 1 ] && [ -w /proc/1/fd/2 ]; then
     echo "$*" > /proc/1/fd/2 2>/dev/null || true
   fi
 }
@@ -74,7 +78,7 @@ generate() {
   key=$1 list=$2 base=$3 out=$4
   tmp="$out.tmp.$$"
   echo "# cc-integrity v1" > "$tmp"
-  grep -v '^#' "$list" | grep -v '^[[:space:]]*$' | while read -r src dst; do
+  grep -v '^#' "$list" | grep -v '^[[:space:]]*$' | while read -r src dst _mode; do
     [ -n "$dst" ] || { echo "bad line in $list: $src" >&2; exit 1; }
     [ -r "$base/$src" ] || { echo "missing file: $base/$src" >&2; exit 1; }
     printf '%s  %s\n' "$(sh "$HMAC" "$key" "$base/$src")" "$dst" >> "$tmp"

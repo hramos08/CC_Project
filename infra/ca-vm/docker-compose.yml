@@ -1,0 +1,59 @@
+# CC 2026/2027 - Assignment #2 - CA VM (CA zone, 10.10.0.10)
+#
+# The whole PKI is in EJBCA CE 9.6.3 (CC Root CA, offline, + CC Issuing CA, online).
+# EJBCA runs here from the official image, with the network of the VM
+# (network_mode: host), so EJBCA and its database share the VM's address:
+#
+#   EJBCA       10.10.0.10:8080 (OCSP/CRL, only Nginx)   10.10.0.10:8443 (admin, only via SSH)
+#   EJBCA-DB    127.0.0.1:5432  native PostgreSQL 17 on the VM (not a container)
+#
+# The host firewall (services/host/config/nftables.conf) decides who reaches 8080/8443.
+#
+# First run:  sudo ./provision.sh   (packages, EJBCA-DB, secrets, manifests, docker compose up)
+
+name: cc-ca
+
+secrets:
+  integrity_key_ejbca:           { file: ./secrets/integrity_key_ejbca }
+  ejbca_db_password:             { file: ./secrets/ejbca_db_password }
+  ejbca_password_encryption_key: { file: ./secrets/ejbca_password_encryption_key }
+  ejbca_issuing_ca_pin:          { file: ./secrets/ejbca_issuing_ca_pin }
+  # The Root CA PIN (secrets/ejbca_root_ca_pin) is NOT mounted: it is given to
+  # EJBCA only during a ceremony, through stdin (pki/lib.sh: root_online).
+
+services:
+  ejbca:
+    build:
+      context: images/ejbca
+      additional_contexts: { common: ../common }
+      network: host
+    image: cc/ejbca:base
+    network_mode: host               # same IP as the VM; EJBCA-DB on 127.0.0.1
+    restart: unless-stopped
+    # The EJBCA start scripts rewrite their own configuration files (database,
+    # cluster id, CLI, TLS) on every start, so the root filesystem cannot be
+    # read-only. Our configuration is mounted read-only and integrity-checked.
+    read_only: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 4096                 # WildFly + CLI JVMs use many threads
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    environment:
+      DATABASE_JDBC_URL: "jdbc:postgresql://127.0.0.1:5432/ejbca"
+      DATABASE_USER: ejbca
+      # DATABASE_PASSWORD and PASSWORD_ENCRYPTION_KEY come from secrets (start-ejbca.sh)
+      TLS_SETUP_ENABLED: "true"      # admin UI on 8443 only with a client certificate (ManagementCA)
+      HTTPSERVER_HOSTNAME: pki.cc.local
+      LOG_AUDIT_TO_DB: "true"        # security audit log kept in the database
+      LOG_LEVEL_APP: INFO
+    secrets:
+      - ejbca_db_password
+      - ejbca_password_encryption_key
+      - ejbca_issuing_ca_pin
+      - { source: integrity_key_ejbca, target: integrity_key }
+    volumes:
+      - ./services/ejbca/config:/etc/cc:ro
+      - ./services/ejbca/integrity:/opt/integrity/manifest:ro
+      - ./pki/trust:/etc/cc-trust:ro                   # CA certificates and CRLs (public)

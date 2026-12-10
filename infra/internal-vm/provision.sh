@@ -1,0 +1,84 @@
+#!/bin/bash
+# Internal VM (Internal zone, 10.30.0.10): ORG-DB (PostgreSQL 17) and OpenSSH,
+# both native on Debian trixie, with the host firewall (nftables).
+#
+#   sudo ./provision.sh                 first installation (safe to run again)
+#   sudo ./provision.sh config          re-install the configuration + manifests and
+#                                       restart the services (after an intended change)
+#   sudo ADMIN_PUBKEY=/path/admin.pub ./provision.sh   also install the admin's public key
+#
+# Run it from the VM console: it replaces sshd_config and the host firewall.
+set -euo pipefail
+
+[ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+HERE=$(cd "$(dirname "$0")" && pwd)
+COMMON=$HERE/../common/integrity
+SECRETS=/etc/cc/secrets
+info() { printf '\033[36m==>\033[0m %s\n' "$*"; }
+
+install_config() {
+  info "host firewall (nftables)"
+  sh "$COMMON/vm-install.sh" host "$HERE/services/host" nftables.service
+  systemctl enable nftables >/dev/null
+  systemctl restart nftables
+
+  info "ORG-DB configuration"
+  sh "$COMMON/vm-install.sh" db "$HERE/services/db" postgresql@17-main.service
+  systemctl restart postgresql@17-main
+
+  info "OpenSSH configuration"
+  sh "$COMMON/vm-install.sh" ssh "$HERE/services/ssh" ssh.service
+  sshd -t
+  systemctl restart ssh
+}
+
+if [ "${1:-}" = config ]; then
+  install_config
+  exit 0
+fi
+
+# --- Packages ---------------------------------------------------------------
+info "packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q --no-install-recommends postgresql-17 openssh-server nftables openssl
+
+# --- Names ------------------------------------------------------------------
+grep -q 'pki.cc.local' /etc/hosts || echo '10.10.0.10  pki.cc.local' >> /etc/hosts
+
+# --- Secrets (root only) ----------------------------------------------------
+install -d -m 0700 "$SECRETS"
+for s in db_app_rw_password db_app_ro_password; do
+  if [ ! -s "$SECRETS/$s" ]; then
+    ( umask 077; openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40 > "$SECRETS/$s" )
+    echo "created  $SECRETS/$s"
+  fi
+done
+
+# --- SSH: Ed25519 host key only, administrator account ----------------------
+[ -s /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -C cc-internal-vm -f /etc/ssh/ssh_host_ed25519_key
+rm -f /etc/ssh/ssh_host_rsa_key* /etc/ssh/ssh_host_ecdsa_key*
+if ! id admin >/dev/null 2>&1; then
+  useradd --create-home --shell /bin/bash admin
+  passwd -l admin >/dev/null
+fi
+# The administrator is not in the postgres group: the database files
+# (/var/lib/postgresql, 0700 postgres) are not readable from an SSH session.
+if [ -n "${ADMIN_PUBKEY:-}" ]; then
+  install -d -m 0700 -o admin -g admin ~admin/.ssh
+  install -m 0600 -o admin -g admin "$ADMIN_PUBKEY" ~admin/.ssh/authorized_keys
+fi
+
+# --- Configuration + integrity ---------------------------------------------
+install_config
+
+# --- ORG-DB: database, roles and table --------------------------------------
+info "ORG-DB: database org, roles app_rw / app_ro"
+chmod 700 /var/lib/postgresql/17/main
+# The passwords go through stdin (not psql -v), so they never appear in `ps`.
+{ printf '\\set rw_pw %s\n\\set ro_pw %s\n' "$(cat "$SECRETS/db_app_rw_password")" "$(cat "$SECRETS/db_app_ro_password")"
+  cat "$HERE/services/db/setup.sql"; } | runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1
+
+info "Internal VM ready"
+echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to docker-host/secrets/ (the app's Docker secrets)."
+ip -4 -brief addr | grep -q '10.30.0.10/24' || echo "WARNING: 10.30.0.10/24 is not configured (gateway 10.30.0.1, the Firewall VM)"

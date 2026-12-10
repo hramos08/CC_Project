@@ -1,0 +1,2 @@
+# <file relative to this folder>   <path on the Internal VM>   [mode]
+config/nftables.conf               /etc/nftables.conf          0600

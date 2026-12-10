@@ -1,3 +1,0 @@
-# <file relative to this folder>   <path inside the container>
-config/openssl.cnf                 /etc/root-ca/openssl.cnf
-config/softhsm2.conf               /etc/root-ca/softhsm2.conf

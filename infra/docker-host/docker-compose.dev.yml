@@ -1,0 +1,15 @@
+# Local development on Docker Desktop (macOS/Windows), which has no ipvlan:
+# the dmz becomes a bridge and nginx is published on 127.0.0.1. The VMs are not
+# reachable in this mode. Enable it in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+networks:
+  dmz:
+    driver: bridge
+    driver_opts: !reset {}
+    ipam:
+      config: !override [{ subnet: 10.20.0.0/24, gateway: 10.20.0.1 }]
+
+services:
+  nginx:
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"

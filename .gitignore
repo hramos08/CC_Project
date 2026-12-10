@@ -1,18 +1,19 @@
 # Secrets and private keys: generated per deployment, never committed
-infra/docker-host/secrets/
+infra/*/secrets/
 *.key
 *.pem
 *.p12
 *.pfx
 
 # Integrity manifests depend on the (secret) HMAC keys of each deployment
-infra/docker-host/services/*/integrity/
+infra/*/services/*/integrity/
 
-# PKI outputs of each deployment (CA certificates, CRLs, CA-DB integrity baseline, backups)
-infra/docker-host/pki/trust/
-infra/docker-host/pki/state/
-infra/docker-host/pki/backups/
-infra/docker-host/pki/ceremony/
+# PKI outputs of each deployment (CA certificates, CRLs, issued certificates,
+# CA-DB integrity baseline, backups)
+infra/ca-vm/pki/trust/
+infra/ca-vm/pki/issued/
+infra/ca-vm/pki/state/
+infra/ca-vm/pki/backups/
 
 # Local environment
 infra/docker-host/.env

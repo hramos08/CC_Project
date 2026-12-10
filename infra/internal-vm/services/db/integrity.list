@@ -1,0 +1,3 @@
+# <file relative to this folder>   <path on the Internal VM>   [mode]
+config/postgresql.conf             /etc/postgresql/17/main/postgresql.conf
+config/pg_hba.conf                 /etc/postgresql/17/main/pg_hba.conf
