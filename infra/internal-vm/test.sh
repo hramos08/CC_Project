@@ -62,9 +62,32 @@ openssl pkey -in $TLS/key.pem -noout -text 2>/dev/null | grep -q 'NIST CURVE: P-
 if openssl x509 -in $TLS/cert.pem -noout -issuer | grep -q 'CN=CC Issuing CA'; then
   ok "certificate issued by the CC Issuing CA (EJBCA)"
 else
-  ko "certificate is still the bootstrap self-signed one: sudo ./tls.sh request"
+  ko "no certificate of the CC Issuing CA: sudo ./tls.sh request"
 fi
-openssl verify -CAfile $TLS/ca.pem -purpose sslserver $TLS/cert.pem >/dev/null 2>&1 && ok "certificate verifies against the CC chain (TLS server)" || ko "certificate does not verify against $TLS/ca.pem"
+pin=$(cat /etc/cc/tls/cc-root-ca.sha256 2>/dev/null)
+[[ $pin =~ ^[0-9a-f]{64}$ ]] && ok "CC Root CA fingerprint pinned ($pin)" || ko "no pinned CC Root CA: sudo ./tls.sh pin <SHA256>"
+./tls.sh status 2>/dev/null | grep -q 'valid, chains to the pinned CC Root CA' \
+  && ok "certificate chains to the PINNED CC Root CA (TLS server, db.cc.local, 10.30.0.10)" || ko "certificate does not chain to the pinned root: ./tls.sh status"
+grep -q "^listen_addresses = '10.30.0.10'" $TLS/network.conf && grep -q '^ssl = on' $TLS/network.conf \
+  && ok "network.conf: TCP on 10.30.0.10 only with ssl = on (written by tls.sh after the check)" || ko "network.conf: $(grep -v '^#' $TLS/network.conf | tr '\n' ' ')"
+out=$(q "ALTER SYSTEM SET ssl = off")
+[[ $out == *"not allowed"* ]] \
+  && ok "ALTER SYSTEM disabled (ssl / listen_addresses cannot be changed outside the protected files)" || ko "ALTER SYSTEM: $out"
+# A certificate from another CA with the same names (CC Root CA / CC Issuing CA)
+# but a different root key must be refused by the pin.
+fk=$(mktemp -d)
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout $fk/r.key -subj "/CN=CC Root CA" -days 1 \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out $fk/r.pem 2>/dev/null
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -keyout $fk/i.key -subj "/CN=CC Issuing CA" -out $fk/i.csr 2>/dev/null
+printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n' > $fk/ca.ext
+openssl x509 -req -in $fk/i.csr -CA $fk/r.pem -CAkey $fk/r.key -CAcreateserial -days 1 -extfile $fk/ca.ext -out $fk/i.pem 2>/dev/null
+openssl req -new -key $TLS/key.pem -subj "/CN=db.cc.local" -out $fk/l.csr 2>/dev/null
+printf 'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:db.cc.local,IP:10.30.0.10\n' > $fk/l.ext
+openssl x509 -req -in $fk/l.csr -CA $fk/i.pem -CAkey $fk/i.key -CAcreateserial -days 1 -extfile $fk/l.ext -out $fk/l.pem 2>/dev/null
+cat $fk/l.pem $fk/i.pem > $fk/cert.pem; cat $fk/i.pem $fk/r.pem > $fk/ca.pem
+out=$(./tls.sh install $fk/cert.pem $fk/ca.pem 2>&1)
+[[ $out == *"NOT the pinned CC Root CA"* ]] && ok "certificate of a fake 'CC Root CA' (same names, other key) refused by the pin" || ko "fake CA: $out"
+rm -rf $fk
 hs=$(timeout 5 openssl s_client -starttls postgres -connect 10.30.0.10:5432 -servername db.cc.local \
        -CAfile $TLS/ca.pem -verify_hostname db.cc.local -verify_return_error </dev/null 2>&1)
 if [[ $hs == *"Verify return code: 0"* && $hs == *"TLSv1.3"* ]]; then

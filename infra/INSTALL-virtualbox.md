@@ -165,6 +165,9 @@ sudo make pki-test
 ```bash
 cd ~/CC_Project/infra/internal-vm
 sudo ADMIN_PUBKEY=~/cc_admin.pub ./provision.sh
+# on the CA VM console (step 5), read the fingerprint of the CC Root CA:
+#   openssl x509 -in ~/CC_Project/infra/ca-vm/pki/trust/cc-root-ca.pem -noout -fingerprint -sha256
+sudo ./tls.sh pin 'AA:BB:...'    # type that fingerprint here (once)
 sudo ./tls.sh request            # ORG-DB TLS certificate from EJBCA (asks for the password of cc on the CA VM, then sudo)
 sudo cat /etc/cc/secrets/db_app_rw_password; echo; sudo cat /etc/cc/secrets/db_app_ro_password   # for step 7
 sudo ./test.sh
@@ -172,8 +175,12 @@ sudo ./test.sh
 
 `tls.sh request` makes the key and CSR here, signs the CSR on the CA VM over
 SSH (`cc@10.10.0.10`, flow 7) and installs the certificate; the private key never
-leaves the Internal VM. Until then PostgreSQL uses a temporary self-signed
-certificate (still TLS only). Keep `/etc/cc/tls/db/ca.pem`: the app needs it (step 3).
+leaves the Internal VM. The certificate is accepted only if it chains to the CC
+Root CA **pinned** with `tls.sh pin`: read the fingerprint on the CA VM console
+and type it on the Internal VM console, not over the network. Until the
+certificate is installed, PostgreSQL listens **only on the Unix socket** (no TCP,
+no self-signed certificate): the app cannot connect yet, by design.
+Keep `/etc/cc/tls/db/ca.pem`: the app needs it (step 3).
 
 ## 7. DMZ VM
 

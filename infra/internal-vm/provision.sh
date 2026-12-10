@@ -24,9 +24,10 @@ install_config() {
 
   info "ORG-DB configuration"
   sh "$COMMON/vm-install.sh" db "$HERE/services/db" postgresql@17-main.service
-  # ssl = on needs a certificate: a temporary self-signed one on the first run,
-  # replaced by the EJBCA certificate with ./tls.sh request.
-  "$HERE/tls.sh" bootstrap
+  # network.conf (listen_addresses + ssl): without a certificate of the CC PKI,
+  # PostgreSQL listens only on the Unix socket (no TCP, no self-signed certificate).
+  # ./tls.sh pin + ./tls.sh request switch it to 10.30.0.10 with TLS.
+  "$HERE/tls.sh" init
   systemctl restart postgresql@17-main
 
   info "OpenSSH configuration"
@@ -84,7 +85,9 @@ chmod 700 /var/lib/postgresql/17/main
   cat "$HERE/services/db/setup.sql"; } | runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1
 
 info "Internal VM ready"
-openssl x509 -in /etc/cc/tls/db/cert.pem -noout -issuer | grep -q 'CN=CC Issuing CA' \
-  || echo "NEXT: ORG-DB uses the temporary self-signed certificate. Once the CA VM is ready: sudo ./tls.sh request"
+grep -q "^listen_addresses = '10.30.0.10'" /etc/cc/tls/db/network.conf \
+  || echo "NEXT: ORG-DB listens only on the Unix socket (no TCP) until it has a CC certificate. Once the CA VM is ready:
+      sudo ./tls.sh pin <SHA-256 of the CC Root CA, read on the CA VM console>
+      sudo ./tls.sh request"
 echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to dmz-vm/secrets/ on the DMZ VM (the app's Docker secrets)."
 ip -4 -brief addr | grep -q '10.30.0.10/24' || echo "WARNING: 10.30.0.10/24 is not configured (gateway 10.30.0.1, the Firewall VM)"

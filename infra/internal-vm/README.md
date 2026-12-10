@@ -4,7 +4,7 @@ Debian trixie VM with two native services (no containers):
 
 | Service | Listens on | Accepts (host firewall + service config) |
 |---|---|---|
-| ORG-DB, PostgreSQL 17 | 10.30.0.10:5432, **TLS 1.3 only** | only the DMZ VM (app), 10.20.0.10 (`pg_hba.conf` + nftables) |
+| ORG-DB, PostgreSQL 17 | 10.30.0.10:5432, **TLS 1.3 only** (only the Unix socket until it has a CC certificate) | only the DMZ VM (app), 10.20.0.10 (`pg_hba.conf` + nftables) |
 | OpenSSH | 10.30.0.10:22 | from the Internet through the Firewall VM (DNAT TCP/22) |
 
 Network: static `10.30.0.10/24`, gateway `10.30.0.1` (Firewall VM).
@@ -14,8 +14,9 @@ Network: static `10.30.0.10/24`, gateway `10.30.0.1` (Firewall VM).
 ```bash
 sudo ADMIN_PUBKEY=/path/admin_ed25519.pub ./provision.sh   # first installation
 sudo ./provision.sh config        # after an intended change in services/*/config
+sudo ./tls.sh pin <SHA256>        # once: fingerprint of the CC Root CA (read on the CA VM console)
 sudo ./tls.sh request             # TLS certificate of ORG-DB from EJBCA (once the CA VM is ready)
-sudo ./tls.sh status              # certificate in use, TLS of the open connections
+sudo ./tls.sh status              # pin, network mode, certificate, TLS of the open connections
 sudo ./test.sh                    # tests (evidence for the report)
 journalctl -u 'cc-integrity@*'    # integrity checks (every 60 s)
 ```
@@ -30,29 +31,42 @@ creates the ORG-DB passwords in `/etc/cc/secrets` (root 0700; copy them to
 
 | Setting | Value | Where |
 |---|---|---|
-| TLS | `ssl = on`, `ssl_min_protocol_version = 'TLSv1.3'` (TLS 1.2 refused) | `postgresql.conf` |
+| Network exposure | `listen_addresses` + `ssl`: `''` + `off` (Unix socket only) until a certificate chaining to the pinned CC Root CA is installed, then `'10.30.0.10'` + `on`. Written only by `tls.sh`; `include` (not `include_if_exists`): if the file is missing PostgreSQL does not start | `/etc/cc/tls/db/network.conf`, included at the end of `postgresql.conf` |
+| TLS | `ssl_min_protocol_version = 'TLSv1.3'` (TLS 1.2 refused) | `postgresql.conf` |
+| Trust anchor | SHA-256 fingerprint of the CC Root CA, typed from the CA VM console (`tls.sh pin`); `tls.sh install` verifies the chain with that root as the **only** anchor | `/etc/cc/tls/cc-root-ca.sha256` |
+| `ALTER SYSTEM` | `allow_alter_system = off`: a DB superuser cannot override `ssl` / `listen_addresses` in `postgresql.auto.conf` (outside the integrity check) | `postgresql.conf` |
 | Without TLS | `hostnossl all all 0.0.0.0/0 reject` (first TCP line); the app has only a `hostssl` line, with SCRAM-SHA-256 | `pg_hba.conf` |
 | Certificate | CC Issuing CA (EJBCA), profile `CC-TLS-Server`: CN `db.cc.local`, SAN `DNS:db.cc.local, IP:10.30.0.10`, EKU serverAuth, 1 year | `/etc/cc/tls/db/cert.pem` (leaf + issuing CA) |
 | Key | ECDSA P-384, generated on this VM, `root:postgres 0640` (PostgreSQL reads it, cannot change it) | `/etc/cc/tls/db/key.pem` |
 | Key exchange / cipher | `ssl_ecdh_curve = secp384r1`; TLS 1.3 suites of OpenSSL (negotiated: `TLS_AES_256_GCM_SHA384`) | `postgresql.conf` |
-| Integrity | `key.pem`, `cert.pem`, `ca.pem` in the manifest `db-tls`: checked before PostgreSQL starts and every 60 s | `tls.sh` |
+| Integrity | `key.pem`, `cert.pem`, `ca.pem`, `network.conf` and the pin in the manifest `db-tls`: checked before PostgreSQL starts and every 60 s | `tls.sh` |
 
 Certificate lifecycle (`tls.sh`):
 
-1. `provision.sh` creates a **temporary self-signed** certificate (30 days) on the
-   first run, because `ssl = on` needs one: the database never accepts TCP
-   without TLS, but no client trusts it (`verify-full` fails).
-2. `sudo ./tls.sh request` (one command, on this VM):
+1. `provision.sh` runs `tls.sh init`: with no certificate of the CC PKI,
+   `network.conf` says `listen_addresses = ''` and `ssl = off`. PostgreSQL listens
+   **only on the Unix socket** (provision.sh creates the database through it):
+   nothing on TCP, so no client can connect, and there is **no self-signed
+   certificate** that a client could be tempted to trust (`sslmode=require`).
+2. `sudo ./tls.sh pin <SHA256>` (once): on the **CA VM console**,
+   `openssl x509 -in pki/trust/cc-root-ca.pem -noout -fingerprint -sha256`, and type
+   the value on the **Internal VM console**. It travels out of band (by the
+   administrator, not over the network), so whoever controls the network cannot
+   replace it. It becomes the only trust anchor of `tls.sh`.
+3. `sudo ./tls.sh request` (one command, on this VM):
    new key pair + CSR here → the CSR is copied to the CA VM (`scp cc@10.10.0.10`,
    flow 7 of the firewall) → `make pki-issue NAME=db CSR=...` there → the
-   certificate and the chain are copied back → `tls.sh install` checks them
-   (issuer CC Issuing CA, chain, serverAuth, `db.cc.local` and `10.30.0.10`, matches
-   the new key), installs them, renews the `db-tls` manifest and restarts PostgreSQL.
-   The private key never leaves the VM.
-3. Manual way (same result): `sudo ./tls.sh csr` → copy `/etc/cc/tls/db/db.csr` to
+   certificate and the chain are copied back → `tls.sh install` checks them:
+   the root inside `ca.pem` must have the **pinned fingerprint** (so a fake CA
+   with the same names, e.g. after an SSH MITM on the first connection, is
+   refused), the chain must verify up to that root only, issuer CC Issuing CA,
+   serverAuth, `db.cc.local` and `10.30.0.10`, matches the new key. Then it installs
+   them, writes `network.conf` in network mode (`10.30.0.10`, `ssl = on`), renews
+   the `db-tls` manifest and restarts PostgreSQL. The private key never leaves the VM.
+4. Manual way (same result, the same checks): `sudo ./tls.sh csr` → copy `/etc/cc/tls/db/db.csr` to
    the CA VM → `sudo make pki-issue NAME=db CSR=<file> CN=db.cc.local SAN="dns:db.cc.local ip:10.30.0.10"`
    → copy back `pki/issued/db/cert.pem` and `ca.pem` → `sudo ./tls.sh install cert.pem ca.pem`.
-4. Renewal: `tls.sh request` again (new key every time). Revocation: on the CA VM
+5. Renewal: `tls.sh request` again (new key every time). Revocation: on the CA VM
    `make pki-revoke NAME=db`; the client (app) checks it with the CRL (below).
 
 What the app (DMZ VM, step 3) must use, so that a fake server cannot pretend
@@ -84,7 +98,7 @@ Mutual TLS (optional, step 3): give the app a `CC-TLS-Client` certificate, set
 - `cc-integrity@<svc>.timer` checks every 60 s; failures are logged as
   `INTEGRITY FAIL <file>` in the journal and the unit shows in `systemctl --failed`.
 
-Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key and certificates, by `tls.sh`), `ssh` (sshd_config), `host` (nftables.conf).
+Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key, certificates, `network.conf` and pinned root, by `tls.sh`), `ssh` (sshd_config), `host` (nftables.conf).
 
 ## SSH and the database on the same VM
 
