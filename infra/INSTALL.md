@@ -117,9 +117,14 @@ iface enp2s0 inet static
 ```
 
 ```bash
-sudo systemctl restart networking
-echo "nameserver 1.1.1.1" | sudo tee /etc/resolv.conf
-ping -c1 deb.debian.org          # works while the address is in the firewall's @egress set
+sudo reboot                      # not "restart networking": dhcpcd from the NAT
+                                 # installation would stay and add a 169.254.x.x default route
+ip route                         # default via 10.x0.0.1
+# DNS: the same server as the Firewall VM (cat /etc/resolv.conf there; Fusion NAT: 172.16.x.2).
+# Public resolvers such as 1.1.1.1 may be blocked by the network the Mac is on.
+echo "nameserver 172.16.164.2" | sudo tee /etc/resolv.conf
+sudo apt-get update              # works while the address is in the firewall's @egress set
+                                 # (ping to the Internet does not: only DNS, HTTP(S), NTP pass)
 ```
 
 ## 5. CA VM
