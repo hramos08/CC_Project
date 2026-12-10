@@ -50,7 +50,8 @@ this table, as a second layer.
 
 ## Order of installation
 
-Step by step (VMware Fusion, Debian 13 arm64): [INSTALL.md](INSTALL.md).
+Step by step, Debian 13: [INSTALL.md](INSTALL.md) (VMware Fusion) or
+[INSTALL-virtualbox.md](INSTALL-virtualbox.md) (VirtualBox).
 
 1. Firewall VM: `sudo ./provision.sh` (interfaces + rules above). While a host is
    provisioned, allow it to reach the Internet for 2 h:

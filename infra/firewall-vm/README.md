@@ -9,14 +9,26 @@ other VMs.
 
 | Interface | Network | Address | Hosts |
 |---|---|---|---|
-| `enp0s3` (WAN) | bridged / NAT network | DHCP or static | Internet, clients, attacker |
-| `enp0s8` | internal network `cc-ca` | 10.10.0.1/24 | CA VM 10.10.0.10 |
-| `enp0s9` | internal network `cc-dmz` | 10.20.0.1/24 | DMZ VM 10.20.0.10 (nginx + app) |
-| `enp0s10` | internal network `cc-internal` | 10.30.0.1/24 | Internal VM 10.30.0.10 |
+| `WAN_IF` | bridged / NAT (Mac's network) | DHCP, default route | Internet, clients, attacker |
+| `CA_IF` | CA zone (VMware vmnet2 / VirtualBox `cc-ca`) | 10.10.0.1/24 | CA VM 10.10.0.10 |
+| `DMZ_IF` | DMZ (vmnet3 / `cc-dmz`) | 10.20.0.1/24 | DMZ VM 10.20.0.10 (nginx + app) |
+| `INT_IF` | Internal zone (vmnet4 / `cc-internal`) | 10.30.0.1/24 | Internal VM 10.30.0.10 |
 
-The zone networks must be **internal networks** (not host-only): otherwise the
-physical host reaches the zones directly, without crossing the firewall. Names
-and addresses are `define`s at the top of `services/firewall/config/nftables.conf`.
+The zone networks must be private to the VMs (VMware: no "connect the host";
+VirtualBox: *Internal Network*, not host-only): otherwise the physical host
+reaches the zones directly, without crossing the firewall.
+
+The interface names depend on the hypervisor and the CPU (VirtualBox on Intel:
+`enp0s3`...; VMware: `enp2s0`...; different again on Apple Silicon), so
+`provision.sh` finds them: the interface with 10.10.0.1 is `CA_IF`, and so on,
+and the one with the default route is `WAN_IF`. It writes them to
+`services/firewall/config/interfaces.nft` (not committed), which `nftables.conf`
+includes and the integrity manifest covers. Override with
+`sudo WAN_IF=... CA_IF=... DMZ_IF=... INT_IF=... ./provision.sh`. Addresses and
+ports are `define`s at the top of `services/firewall/config/nftables.conf`.
+
+Installation of the VMs: [../INSTALL.md](../INSTALL.md) (VMware Fusion),
+[../INSTALL-virtualbox.md](../INSTALL-virtualbox.md) (VirtualBox).
 Every zone has a single VM with a single address (the DMZ VM runs nginx and
 the app as containers with the VM's network).
 
@@ -59,6 +71,9 @@ Default `drop` on `input` and `forward`; `invalid` dropped and
 - Anti-spoofing: reverse-path check with `fib` (one zone cannot use another
   zone's addresses) and drop of private sources arriving on the WAN.
 - UDP/TCP 53 is not exposed: the scenario has no DNS server.
+- Step 3: set `NGINX_PORT = 8443` when nginx serves TLS. For the HTTP → HTTPS
+  redirect (HSTS), uncomment the two TCP/80 rules (marked "Step 3"); this opens
+  TCP/80 as well, which the report must then list as an exception.
 - Flow 3 (nginx → app) is inside the DMZ VM (127.0.0.1:3000) and does not cross this VM.
 
 ## Configuration integrity
@@ -70,7 +85,7 @@ leaves it), manifest `/etc/cc/integrity/<svc>.MANIFEST`, and
 
 | Service | Files | Checked before start |
 |---|---|---|
-| `firewall` | `nftables.conf`, `99-cc-firewall.conf`, `cc-firewall-load`, `cc-firewall.service` | by `cc-firewall-load` |
+| `firewall` | `nftables.conf`, `interfaces.nft`, `99-cc-firewall.conf`, `cc-firewall-load`, `cc-firewall.service` | by `cc-firewall-load` |
 | `fail2ban` | `jail.d/00-cc-nftables.local` | `ExecStartPre` drop-in |
 
 The firewall **fails closed**, unlike the services of the other VMs (where a

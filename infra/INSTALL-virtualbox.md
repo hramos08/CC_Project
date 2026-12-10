@@ -1,0 +1,218 @@
+# Installation: 4 Debian 13 VMs in VirtualBox
+
+The same scenario as [INSTALL.md](INSTALL.md) (VMware Fusion), with VirtualBox 7.1
+or newer. It works on Apple Silicon (ARM guests, `debian-13.*-arm64-netinst.iso`)
+and on Intel/AMD hosts (`debian-13.*-amd64-netinst.iso`).
+
+| VM (hostname) | RAM / vCPU / disk | Network adapters (final) | Address |
+|---|---|---|---|
+| `firewall` | 1 GB / 1 / 10 GB | 1: **Bridged** (WAN) · 2: `cc-ca` · 3: `cc-dmz` · 4: `cc-internal` | DHCP · 10.10.0.1 · 10.20.0.1 · 10.30.0.1 |
+| `ca` | 4 GB / 2 / 20 GB | 1: Internal Network `cc-ca` | 10.10.0.10/24, gw 10.10.0.1 |
+| `dmz` | 2 GB / 2 / 20 GB | 1: Internal Network `cc-dmz` | 10.20.0.10/24, gw 10.20.0.1 |
+| `internal` | 2 GB / 1 / 10 GB | 1: Internal Network `cc-internal` | 10.30.0.10/24, gw 10.30.0.1 |
+
+Plan: install **one** base VM on NAT, prepare it (SSH key, packages, project),
+**clone** it 3 times, then move each VM to its zone network.
+
+## 1. Base VM (on NAT)
+
+1. VirtualBox: *Machine → New*.
+   - *Name* `firewall`, *ISO Image* the Debian netinst ISO, *Type* Linux,
+     *Version* **Debian (ARM 64-bit)** on Apple Silicon (Debian 64-bit on Intel).
+   - Tick **Skip Unattended Installation** (the installer below sets the users).
+   - *Hardware*: 2048 MB, 2 CPUs. *Hard Disk*: 20 GB.
+2. *Settings → Network → Adapter 1*: **NAT**. *Port Forwarding* → **+**:
+   name `ssh`, host IP `127.0.0.1`, host port `2222`, guest port `22`
+   (so that the Mac can reach the base VM while it is on NAT).
+3. Start the VM. Installer (*Install*): hostname `firewall`, **empty root
+   password** (the user gets `sudo`), user `cc`, *Guided - use entire disk*,
+   software: only **SSH server** + **standard system utilities**.
+4. On the **Mac**, SSH access with a key:
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/cc_admin -C cc-admin
+   ssh-copy-id -i ~/.ssh/cc_admin.pub -p 2222 cc@127.0.0.1
+   cd "<project folder>/CC_Project"
+   git pull
+   scp -i ~/.ssh/cc_admin -P 2222 -r . cc@127.0.0.1:CC_Project
+   scp -i ~/.ssh/cc_admin -P 2222 ~/.ssh/cc_admin.pub cc@127.0.0.1:
+   ```
+5. In the VM (`ssh -i ~/.ssh/cc_admin -p 2222 cc@127.0.0.1`), the packages every VM needs:
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git make curl openssl nftables
+   sudo poweroff
+   ```
+6. VirtualBox: right-click the VM → **Clone…** three times: `ca`, `dmz`, `internal`.
+   - *MAC Address Policy*: **Generate new MAC addresses for all network adapters**.
+   - *Clone type*: **Full clone**.
+   - In each clone: RAM/CPU from the table, and after the first boot
+     `sudo hostnamectl set-hostname <name>`.
+
+Tip: while a VM is still on NAT you can also pre-install its own packages
+(e.g. on `ca`: `sudo apt-get install -y postgresql-17 docker.io docker-compose docker-buildx bc`),
+so that provisioning later needs less Internet through the firewall. Each clone
+keeps the port forwarding `127.0.0.1:2222`, so run only one VM on NAT at a time.
+
+## 2. Zone networks (when: after cloning, before provisioning)
+
+VirtualBox **Internal Networks** need no global setup: the network exists as
+soon as an adapter uses its name. They have no DHCP and the Mac is not on
+them, so the zones are reachable only through the Firewall VM. Do **not** use
+*Host-only* networks for the zones: the Mac would then reach them directly.
+
+With each VM powered off, *Settings → Network*:
+
+| VM | Adapter 1 | Adapter 2 | Adapter 3 | Adapter 4 |
+|---|---|---|---|---|
+| `firewall` | **Bridged Adapter** (`en0: Wi-Fi` or the cable) | Internal Network `cc-ca` | Internal Network `cc-dmz` | Internal Network `cc-internal` |
+| `ca` | Internal Network `cc-ca` | – | – | – |
+| `dmz` | Internal Network `cc-dmz` | – | – | – |
+| `internal` | Internal Network `cc-internal` | – | – | – |
+
+Type the names exactly (`cc-ca`, `cc-dmz`, `cc-internal`): two adapters are on
+the same network only if the name is the same.
+
+**WAN of the firewall.** With *Bridged*, the Firewall VM gets an address on the
+Mac's network (DHCP) and the Mac, or another machine on that network (the
+attacker), reaches it directly, with its real address. Some networks (e.g.
+eduroam) do not give an address to a bridged VM; then use:
+
+- Adapter 1 = **NAT**, *Port Forwarding*: `https` 127.0.0.1:**8443** → guest **443**,
+  `ssh` 127.0.0.1:**2222** → guest **22**. The Mac then uses `127.0.0.1:8443` and
+  `127.0.0.1:2222` (section 8). Limitation: every client is seen as 10.0.2.2,
+  so a Fail2ban ban blocks all clients at once.
+
+## 3. Firewall VM
+
+Console of the VM (*Show*). Find the names of the four interfaces:
+
+```bash
+ip -br link
+```
+
+Compare the MAC addresses with *Settings → Network → Adapter N → Advanced →
+MAC Address* (VirtualBox shows them without `:`). On Intel hosts they are usually
+`enp0s3`, `enp0s8`, `enp0s9`, `enp0s10` (adapters 1..4); on Apple Silicon the
+names are different, so always check.
+
+`/etc/network/interfaces` (real names instead of `WAN`, `CA`, `DMZ`, `INT`):
+
+```
+auto lo
+iface lo inet loopback
+
+allow-hotplug WAN             # adapter 1 (Bridged or NAT)
+iface WAN inet dhcp
+
+auto CA                       # adapter 2, cc-ca
+iface CA inet static
+    address 10.10.0.1/24
+
+auto DMZ                      # adapter 3, cc-dmz
+iface DMZ inet static
+    address 10.20.0.1/24
+
+auto INT                      # adapter 4, cc-internal
+iface INT inet static
+    address 10.30.0.1/24
+```
+
+```bash
+sudo systemctl restart networking
+ip -4 -br addr                   # the four addresses; WAN with a DHCP address
+cd ~/CC_Project/infra/firewall-vm
+sudo ./provision.sh              # finds the interfaces by address, prints "interfaces: WAN=... CA=..."
+# Internet for the other VMs while they are provisioned (expires after 2 h):
+sudo nft add element inet cc_fw egress { 10.10.0.10, 10.20.0.10, 10.30.0.10 }
+```
+
+`provision.sh` writes the names it found to
+`services/firewall/config/interfaces.nft` (covered by the integrity check).
+If an interface changes, run `sudo ./provision.sh config` again.
+
+## 4. Static address of the other VMs
+
+Console of each VM. The VM has a single adapter: `ip -br link` shows its name
+(usually `enp0s3` on Intel hosts). `/etc/network/interfaces`:
+
+```
+auto lo
+iface lo inet loopback
+
+auto enp0s3                      # the name shown by ip -br link
+iface enp0s3 inet static
+    address 10.10.0.10/24        # dmz: 10.20.0.10/24 · internal: 10.30.0.10/24
+    gateway 10.10.0.1            # .1 of the same zone
+```
+
+```bash
+sudo systemctl restart networking
+echo "nameserver 1.1.1.1" | sudo tee /etc/resolv.conf
+ping -c1 10.10.0.1               # the Firewall VM (.1 of the zone)
+ping -c1 deb.debian.org          # works while the address is in the firewall's @egress set
+```
+
+## 5. CA VM
+
+```bash
+cd ~/CC_Project/infra/ca-vm
+sudo ./provision.sh              # PostgreSQL, Docker, secrets, nftables, EJBCA (first start 2-3 min)
+sudo make pki-setup              # CC Root CA + CC Issuing CA in EJBCA, profiles, admin cert
+sudo make pki-test
+```
+
+## 6. Internal VM
+
+```bash
+cd ~/CC_Project/infra/internal-vm
+sudo ADMIN_PUBKEY=~/cc_admin.pub ./provision.sh
+sudo cat /etc/cc/secrets/db_app_rw_password; echo; sudo cat /etc/cc/secrets/db_app_ro_password   # for step 7
+sudo ./test.sh
+```
+
+## 7. DMZ VM
+
+```bash
+cd ~/CC_Project/infra/dmz-vm
+sudo ./provision.sh              # Docker, nftables, secrets, manifests, nginx + app
+# the two passwords of step 6:
+sudo nano secrets/db_app_rw_password secrets/db_app_ro_password
+sudo make restart SVC=app
+sudo make test
+```
+
+Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Internet for the zones).
+
+## 8. From the Mac (the "Internet")
+
+WAN **Bridged** (address: on the firewall, `ip -4 -br addr`, the interface with DHCP):
+
+```bash
+curl http://<firewall-wan-ip>:443/                       # base stage: HTTP on 443 -> nginx:8080
+ssh -i ~/.ssh/cc_admin admin@<firewall-wan-ip>           # -> Internal VM (DNAT 22)
+ssh -i ~/.ssh/cc_admin -J admin@<firewall-wan-ip> cc@10.10.0.10   # -> CA VM (after step 4: PermitOpen)
+nmap -Pn -p 1-1024 <firewall-wan-ip>                     # only 22 and 443 open
+```
+
+WAN **NAT** with port forwarding:
+
+```bash
+curl http://127.0.0.1:8443/
+ssh -i ~/.ssh/cc_admin -p 2222 admin@127.0.0.1
+ssh -i ~/.ssh/cc_admin -J admin@127.0.0.1:2222 cc@10.10.0.10      # after step 4
+```
+
+The Firewall VM itself is administered from its console: TCP/22 on the WAN
+goes to the Internal VM (after step 4 also `ssh -J admin@<firewall-wan-ip> cc@10.30.0.1`).
+
+## Problems
+
+| Symptom | Check |
+|---|---|
+| `provision.sh`: "interface not found" | firewall: `ip -4 -br addr` shows 10.10.0.1, 10.20.0.1, 10.30.0.1 and a default route (`ip route`); else fix `/etc/network/interfaces`, or pass `WAN_IF=... CA_IF=...` |
+| Bridged WAN gets no address | network without DHCP for VMs (eduroam): WAN on NAT with port forwarding (section 2) |
+| A zone VM cannot ping its `.1` | the adapter's Internal Network name is not the same on both VMs (`cc-ca` ≠ `cc_ca`); adapter cable connected (*Advanced → Cable Connected*) |
+| Two clones conflict | clones made without "Generate new MAC addresses": change the MAC in *Advanced* (refresh button) |
+| A VM has no Internet during provisioning | firewall: `sudo nft list set inet cc_fw egress`; VM: `gateway`, `/etc/resolv.conf` |
+| Zones cannot reach each other | firewall: `sysctl net.ipv4.ip_forward` = 1 (0 = LOCKDOWN: `journalctl -u cc-firewall`); `cat /etc/cc-firewall/interfaces.nft`; `journalctl -k \| grep CC-FW` |
+| A service does not start | `journalctl -u <unit>`: look for `INTEGRITY FAIL` (config edited without `./provision.sh config`) |
+| EJBCA not ready | CA VM: `sudo docker compose logs -f ejbca` (first start takes 2-3 minutes) |

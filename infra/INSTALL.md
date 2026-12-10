@@ -90,9 +90,9 @@ iface enp5s0 inet static
     address 10.30.0.1/24
 ```
 
-Put the same names in the `define WAN_IF / CA_IF / DMZ_IF / INT_IF` lines at the top of
-`infra/firewall-vm/services/firewall/config/nftables.conf` (they default to
-VirtualBox names), then:
+`provision.sh` finds the four interfaces by address (and the WAN by the default
+route) and writes them to `services/firewall/config/interfaces.nft`, so the
+names do not have to be edited anywhere:
 
 ```bash
 sudo systemctl restart networking

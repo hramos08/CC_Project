@@ -1,5 +1,6 @@
 # <file relative to this folder>   <path on the Firewall VM>                <mode>
 config/nftables.conf               /etc/nftables.conf                        0600
+config/interfaces.nft              /etc/cc-firewall/interfaces.nft           0600
 config/99-cc-firewall.conf         /etc/sysctl.d/99-cc-firewall.conf         0644
 config/cc-firewall-load            /usr/local/sbin/cc-firewall-load          0700
 config/cc-firewall.service         /etc/systemd/system/cc-firewall.service   0644

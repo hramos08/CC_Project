@@ -15,6 +15,9 @@ infra/ca-vm/pki/issued/
 infra/ca-vm/pki/state/
 infra/ca-vm/pki/backups/
 
+# Firewall VM: interface names detected on the VM by provision.sh
+infra/firewall-vm/services/firewall/config/interfaces.nft
+
 # Local environment
 infra/dmz-vm/.env
 
