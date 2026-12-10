@@ -4,7 +4,7 @@ One host per zone (Assignment #1, Figure 1, updated after the professor's review
 
 | Host | Zone / subnet | Address | Services | Directory |
 |---|---|---|---|---|
-| Firewall VM | WAN + gateway of every zone | `.1` of each zone | iptables (default deny) + Fail2ban | (`firewall-vm`) |
+| Firewall VM | WAN + gateway of every zone | `.1` of each zone | nftables (default deny) + Fail2ban | [`firewall-vm/`](firewall-vm/) |
 | CA VM | CA zone 10.10.0.0/24 | 10.10.0.10 (`pki.cc.local`) | EJBCA CE 9.6.3 (container, host network) with **CC Root CA** (offline) and **CC Issuing CA**; EJBCA-DB = native PostgreSQL 17 on 127.0.0.1 | [`ca-vm/`](ca-vm/) |
 | Docker host | DMZ 10.20.0.0/24 | nginx 10.20.0.10, app 10.20.0.20 (ipvlan) | Nginx + ModSecurity, Node.js app (containers) | [`docker-host/`](docker-host/) |
 | Internal VM | Internal zone 10.30.0.0/24 | 10.30.0.10 (`db.cc.local`) | ORG-DB = native PostgreSQL 17, OpenSSH (native, not in a container) | [`internal-vm/`](internal-vm/) |
@@ -37,13 +37,15 @@ container entrypoint wrapper and, for the VMs, `vm-install.sh` + `cc-integrity@.
 | - | Docker host, VMs | Firewall VM | TCP/6514 | rsyslog over TLS -> Fail2ban (log flow) |
 
 Everything else between zones, and every connection from a zone to the
-Internet, is dropped by the Firewall VM (`FORWARD` policy DROP). Each VM also has
+Internet, is dropped by the Firewall VM (nftables, `forward` policy drop). Each VM also has
 its own host firewall (nftables, default drop) that accepts only its rows of
 this table, as a second layer.
 
 ## Order of installation
 
-1. Firewall VM (routes + rules above).
+1. Firewall VM: `sudo ./provision.sh` (interfaces + rules above). While a host is
+   provisioned, allow it to reach the Internet for 2 h:
+   `sudo nft add element inet cc_fw egress { <address> }`.
 2. CA VM: `sudo ./provision.sh && sudo make pki-setup`.
 3. Internal VM: `sudo ./provision.sh`; copy `/etc/cc/secrets/db_app_*_password`
    to `docker-host/secrets/`.

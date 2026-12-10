@@ -1,0 +1,37 @@
+#!/bin/sh
+# Loads the firewall only if its configuration passes the integrity check
+# (same HMAC-SHA3-256 manifests as the other VMs, see common/integrity/vm-install.sh).
+#
+# Fails closed: on any error a lockdown ruleset is loaded (only loopback and
+# replies; the VM is then administered from its console) and IP forwarding stays
+# off, so nothing crosses between the Internet and the zones.
+set -eu
+
+CONF=/etc/nftables.conf
+MANIFEST=/etc/cc/integrity/firewall.MANIFEST
+KEY=/etc/cc/integrity/firewall.key
+INTEGRITY=/opt/integrity/integrity.sh
+
+lockdown() {
+  sysctl -qw net.ipv4.ip_forward=0
+  nft -f - <<'EOF'
+table inet cc_fw
+delete table inet cc_fw
+table inet cc_fw {
+  chain input   { type filter hook input   priority filter; policy drop; iif lo accept; ct state established,related accept; }
+  chain forward { type filter hook forward priority filter; policy drop; }
+}
+EOF
+  echo "CC-FW LOCKDOWN: $*" >&2
+  logger -p auth.crit -t cc-firewall "LOCKDOWN: $*" || true
+  exit 1
+}
+
+sysctl -qw net.ipv4.ip_forward=0
+
+sh "$INTEGRITY" verify "$MANIFEST" "$KEY" || lockdown "integrity check failed"
+nft -c -f "$CONF"                         || lockdown "syntax error in $CONF"
+nft -f "$CONF"                            || lockdown "could not load $CONF"
+
+sysctl -qw net.ipv4.ip_forward=1
+echo "CC-FW loaded $CONF"

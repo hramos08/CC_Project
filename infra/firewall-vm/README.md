@@ -1,0 +1,98 @@
+# Firewall VM (perimeter firewall and router between the zones)
+
+Debian trixie VM, `.1` and default gateway of every zone. Planned with iptables
+in Assignment #1; implemented with **nftables**, the native interface of the
+`nf_tables` kernel module that `iptables-nft` already uses: one ruleset for
+filter and NAT, atomic loading, named sets with timeouts (Fail2ban, SSH rate
+limit, provisioning egress), and the same tool as the host firewalls of the
+other VMs.
+
+| Interface | Network | Address | Hosts |
+|---|---|---|---|
+| `enp0s3` (WAN) | bridged / NAT network | DHCP or static | Internet, clients, attacker |
+| `enp0s8` | internal network `cc-ca` | 10.10.0.1/24 | CA VM 10.10.0.10 |
+| `enp0s9` | internal network `cc-dmz` | 10.20.0.1/24 | Docker host 10.20.0.100, nginx 10.20.0.10, app 10.20.0.20 |
+| `enp0s10` | internal network `cc-internal` | 10.30.0.1/24 | Internal VM 10.30.0.10 |
+
+The zone networks must be **internal networks** (not host-only): otherwise the
+physical host reaches the zones directly, without crossing the firewall. Names
+and addresses are `define`s at the top of `services/firewall/config/nftables.conf`.
+The Docker host's DMZ interface is the ipvlan parent (`DMZ_PARENT_IF`); give it
+an address outside the ipvlan `ip_range` (10.20.0.0/27), e.g. 10.20.0.100.
+
+## Usage (from the VM console, as root)
+
+```bash
+sudo ./provision.sh             # first installation
+sudo ./provision.sh config      # after an intended change in services/*/config
+sudo nft list ruleset
+journalctl -k | grep CC-FW      # dropped packets
+journalctl -u 'cc-integrity@*'  # integrity checks (every 60 s)
+
+# Provisioning of a host that needs the Internet (apt, docker pull), for 2 h:
+sudo nft add element inet cc_fw egress { 10.10.0.10 }
+sudo nft delete element inet cc_fw egress { 10.10.0.10 }   # or wait for it to expire
+```
+
+## Rules (`inet cc_fw`)
+
+Default `drop` on `input` and `forward`; `invalid` dropped and
+`established,related` accepted first; a rate-limited log before each final drop.
+
+| # | From | To | Port | Rule |
+|---|---|---|---|---|
+| 1 | Internet | nginx 10.20.0.10 | TCP/443 → 8080 (base) / 8443 (step 3) | DNAT, `ct status dnat` in forward |
+| 2 | Internet | Internal VM 10.30.0.10 | TCP/22 | DNAT; max. 10 new connections/min per IP |
+| 4 | app 10.20.0.20 | ORG-DB 10.30.0.10 | TCP/5432 | forward, no NAT |
+| 5 | nginx 10.20.0.10 | EJBCA 10.10.0.10 | TCP/8080 | forward, no NAT |
+| 6, 7 | Internal VM 10.30.0.10 | CA VM 10.10.0.10 | TCP/8443, TCP/22 | forward, no NAT |
+| – | Docker host, CA VM, Internal VM | Firewall VM | TCP/6514 | input (rsyslog TLS → Fail2ban) |
+| – | Internal VM | Firewall VM | TCP/22 | input (`ssh -J`, administration) |
+| – | host in `@egress` | Internet | 53, 80, 443, 123 | forward + masquerade, temporary |
+
+- Inbound traffic is DNAT-ed **without masquerade**, and nothing is translated
+  between zones: nginx, sshd, `pg_hba.conf`, the host firewalls of the VMs and
+  Fail2ban all see the real source address.
+- `ct status dnat`: the forward rules for flows 1 and 2 accept only connections
+  created by the DNAT, never packets sent straight to the internal address.
+- Anti-spoofing: reverse-path check with `fib` (one zone cannot use another
+  zone's addresses) and drop of private sources arriving on the WAN.
+- UDP/TCP 53 is not exposed: the scenario has no DNS server.
+- Flow 3 (nginx → app) is inside the DMZ segment and does not cross this VM.
+
+## Configuration integrity
+
+The same mechanism as the other VMs (`../common/integrity/vm-install.sh`):
+HMAC-SHA3-256 key `/etc/cc/integrity/<svc>.key` (root, created on the VM, never
+leaves it), manifest `/etc/cc/integrity/<svc>.MANIFEST`, and
+`cc-integrity@<svc>.timer` every 60 s.
+
+| Service | Files | Checked before start |
+|---|---|---|
+| `firewall` | `nftables.conf`, `99-cc-firewall.conf`, `cc-firewall-load`, `cc-firewall.service` | by `cc-firewall-load` |
+| `fail2ban` | `jail.d/00-cc-nftables.local` | `ExecStartPre` drop-in |
+
+The firewall **fails closed**, unlike the services of the other VMs (where a
+unit that refuses to start is enough): `ip_forward` is 0 at boot
+(`99-cc-firewall.conf`) and `cc-firewall-load` enables it only after the check,
+`nft -c` and the load succeed. On any failure it loads a lockdown ruleset
+(loopback and replies only, no forwarding) and logs `LOCKDOWN` with priority
+`auth.crit`. Debian's `nftables.service` is masked, since it would load
+`/etc/nftables.conf` without the check.
+
+## Tests
+
+```bash
+# From the Internet side
+nmap -Pn -p- <WAN IP>                     # only 22 and 443 open
+nmap -Pn -sU -p 53 <WAN IP>               # 53 not open
+# From the DMZ (e.g. docker exec into nginx / app)
+nc -vz -w3 10.30.0.10 5432                # from nginx: dropped; from app: open
+nc -vz -w3 10.10.0.10 8443                # from the DMZ: dropped
+curl -s -o /dev/null -w '%{http_code}\n' http://example.com   # from any zone: no Internet
+# Integrity: change one character in /etc/nftables.conf, then
+sudo systemctl reload cc-firewall         # -> LOCKDOWN, ip_forward = 0
+sudo systemctl start cc-integrity@firewall  # -> INTEGRITY FAIL /etc/nftables.conf
+# Fail2ban: 3 failed SSH logins, then
+sudo nft list table inet f2b-table
+```

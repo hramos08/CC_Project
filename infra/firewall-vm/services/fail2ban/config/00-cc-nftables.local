@@ -1,0 +1,14 @@
+# Fail2ban on the Firewall VM bans with nftables, in the forward
+# hook: nginx and OpenSSH are behind the VM, so the traffic to ban is forwarded.
+# Fail2ban keeps its own table (inet f2b-table, priority -1, before inet cc_fw),
+# so reloading the firewall does not remove the current bans.
+#
+# The jails (nginx failed logins, ModSecurity blocks, sshd) read the logs that
+# the Docker host and the VMs forward with rsyslog over TLS (TCP/6514); they are
+# added with that step.
+[DEFAULT]
+banaction          = nftables[type=allports, chain_hook=forward, blocktype=drop]
+banaction_allports = nftables[type=allports, chain_hook=forward, blocktype=drop]
+maxretry = 3
+findtime = 10m
+bantime  = 30m

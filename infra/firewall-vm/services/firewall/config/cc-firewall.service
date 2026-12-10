@@ -1,0 +1,17 @@
+[Unit]
+Description=CC Firewall VM (nftables): verify HMAC-SHA3-256, then load (fail closed)
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target fail2ban.service
+After=local-fs.target systemd-sysctl.service
+Conflicts=shutdown.target nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/cc-firewall-load
+ExecReload=/usr/local/sbin/cc-firewall-load
+# No ExecStop: stopping the unit keeps the rules in place.
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,2 @@
+# <file relative to this folder>   <path on the Firewall VM>                    <mode>
+config/00-cc-nftables.local        /etc/fail2ban/jail.d/00-cc-nftables.local     0644

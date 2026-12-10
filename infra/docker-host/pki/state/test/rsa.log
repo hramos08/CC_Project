@@ -1,0 +1,1 @@
+2026-12-05 23:17:00,211+0000 ERROR [org.ejbca.ui.cli.CreateCertCommand] (main) Could not create certificate: Illegal key algorithm, not authorized by certificate profile: RSA.
