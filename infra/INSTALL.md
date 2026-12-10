@@ -1,0 +1,172 @@
+# Installation: 4 Debian 13 VMs in VMware Fusion (Apple Silicon)
+
+| VM (hostname) | RAM / vCPU / disk | Network adapters (final) | Address |
+|---|---|---|---|
+| `firewall` | 1 GB / 1 / 10 GB | 1: **Share with my Mac** (WAN) · 2: CA · 3: DMZ · 4: Internal | DHCP · 10.10.0.1 · 10.20.0.1 · 10.30.0.1 |
+| `ca` | 4 GB / 2 / 20 GB | 1: CA | 10.10.0.10/24, gw 10.10.0.1 |
+| `dmz` | 2 GB / 2 / 20 GB | 1: DMZ | 10.20.0.10/24, gw 10.20.0.1 |
+| `internal` | 2 GB / 1 / 10 GB | 1: Internal | 10.30.0.10/24, gw 10.30.0.1 |
+
+Plan: install **one** base VM on NAT, prepare it (SSH key, packages, project),
+**clone** it 3 times, then move each VM to its zone network.
+
+## 1. Base VM (on NAT)
+
+1. Fusion: *File → New → ⋯ → Create a custom virtual machine* → Linux → *Debian
+   12.x 64-bit Arm* → UEFI → new disk. In *Settings*: CD/DVD = the
+   `debian-13.*-arm64-netinst.iso`, 2 GB RAM, 20 GB disk, network **Share with my Mac**.
+2. Installer (*Install*): hostname `firewall`, **empty root password** (the user
+   gets `sudo`), user `cc`, *Guided - use entire disk*, software: only
+   **SSH server** + **standard system utilities**.
+3. On the **Mac**, SSH access with a key (the VM address: `ip -4 -br addr` in the VM):
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/cc_admin -C cc-admin
+   ssh-copy-id -i ~/.ssh/cc_admin.pub cc@<vm-ip>
+   cd "/Users/rodrigomanao/Mac Documents/University/MSc 1 ano/1 semestre/CC/CC_Project"
+   git pull
+   scp -i ~/.ssh/cc_admin -r . cc@<vm-ip>:CC_Project
+   scp -i ~/.ssh/cc_admin ~/.ssh/cc_admin.pub cc@<vm-ip>:
+   ```
+4. In the VM (`ssh -i ~/.ssh/cc_admin cc@<vm-ip>`), the packages every VM needs:
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git make curl openssl nftables
+   sudo poweroff
+   ```
+5. Fusion: *Virtual Machine → Create Full Clone* three times: `ca`, `dmz`, `internal`.
+   In each clone: RAM/CPU from the table, and after the first boot
+   `sudo hostnamectl set-hostname <name>`.
+
+Tip: while a VM is still on NAT you can also pre-install its own packages
+(e.g. on `ca`: `sudo apt-get install -y postgresql-17 docker.io docker-compose docker-buildx bc`),
+so that provisioning later needs less Internet through the firewall.
+
+## 2. Zone networks in Fusion (when: after cloning, before provisioning)
+
+*VMware Fusion → Settings… → Network* → **+** three times. For each network
+**untick** NAT, **untick** "Connect the host Mac to this network" and **untick**
+DHCP (the Mac must not reach the zones directly, only through the Firewall VM).
+
+| Fusion network | Zone | Subnet |
+|---|---|---|
+| vmnet2 | CA | 10.10.0.0/24 |
+| vmnet3 | DMZ | 10.20.0.0/24 |
+| vmnet4 | Internal | 10.30.0.0/24 |
+
+Then, with each VM powered off, *Settings → Network Adapter*:
+
+- `firewall`: adapter 1 stays **Share with my Mac**; *Add Device → Network
+  Adapter* three times: vmnet2, vmnet3, vmnet4.
+- `ca` → vmnet2, `dmz` → vmnet3, `internal` → vmnet4.
+
+From here the Mac reaches only the Firewall VM (its WAN address); the other VMs
+through the Fusion console (or, later, `ssh -J` via the Internal VM).
+
+## 3. Firewall VM
+
+```bash
+ip -br link          # e.g. enp2s0 (WAN), enp3s0, enp4s0, enp5s0: compare the MACs with
+                     # Settings → Network Adapter N → Advanced options
+```
+
+`/etc/network/interfaces` (real names instead of `enpX`):
+
+```
+auto lo
+iface lo inet loopback
+
+allow-hotplug enp2s0          # adapter 1, WAN (NAT of the Mac)
+iface enp2s0 inet dhcp
+
+auto enp3s0                   # CA zone
+iface enp3s0 inet static
+    address 10.10.0.1/24
+
+auto enp4s0                   # DMZ
+iface enp4s0 inet static
+    address 10.20.0.1/24
+
+auto enp5s0                   # Internal zone
+iface enp5s0 inet static
+    address 10.30.0.1/24
+```
+
+Put the same names in the `define WAN_IF / CA_IF / DMZ_IF / INT_IF` lines at the top of
+`infra/firewall-vm/services/firewall/config/nftables.conf` (they default to
+VirtualBox names), then:
+
+```bash
+sudo systemctl restart networking
+cd ~/CC_Project/infra/firewall-vm
+sudo ./provision.sh
+# Internet for the other VMs while they are provisioned (expires after 2 h):
+sudo nft add element inet cc_fw egress { 10.10.0.10, 10.20.0.10, 10.30.0.10 }
+```
+
+## 4. Static address of the other VMs
+
+Console of each VM, `/etc/network/interfaces` (interface `enp2s0`; check with `ip -br link`):
+
+```
+auto lo
+iface lo inet loopback
+
+auto enp2s0
+iface enp2s0 inet static
+    address 10.10.0.10/24        # dmz: 10.20.0.10/24 · internal: 10.30.0.10/24
+    gateway 10.10.0.1            # .1 of the same zone
+```
+
+```bash
+sudo systemctl restart networking
+echo "nameserver 1.1.1.1" | sudo tee /etc/resolv.conf
+ping -c1 deb.debian.org          # works while the address is in the firewall's @egress set
+```
+
+## 5. CA VM
+
+```bash
+cd ~/CC_Project/infra/ca-vm
+sudo ./provision.sh              # PostgreSQL, Docker, secrets, nftables, EJBCA (first start 2-3 min)
+sudo make pki-setup              # CC Root CA + CC Issuing CA in EJBCA, profiles, admin cert
+sudo make pki-test
+```
+
+## 6. Internal VM
+
+```bash
+cd ~/CC_Project/infra/internal-vm
+sudo ADMIN_PUBKEY=~/cc_admin.pub ./provision.sh
+sudo cat /etc/cc/secrets/db_app_rw_password; echo; sudo cat /etc/cc/secrets/db_app_ro_password   # for step 7
+sudo ./test.sh
+```
+
+## 7. DMZ VM
+
+```bash
+cd ~/CC_Project/infra/dmz-vm
+sudo ./provision.sh              # Docker, nftables, secrets, manifests, nginx + app
+# the two passwords of step 6:
+sudo nano secrets/db_app_rw_password secrets/db_app_ro_password
+sudo make restart SVC=app
+sudo make test
+```
+
+Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Internet for the zones).
+
+## 8. From the Mac (the "Internet")
+
+```bash
+# WAN address of the Firewall VM: in the firewall, ip -4 -br addr show enp2s0
+curl http://<firewall-wan-ip>:443/                       # base stage: HTTP on 443 -> nginx:8080
+ssh -i ~/.ssh/cc_admin admin@<firewall-wan-ip>           # -> Internal VM (DNAT 22)
+ssh -i ~/.ssh/cc_admin -J admin@<firewall-wan-ip> cc@10.10.0.10   # -> CA VM (after step 4: PermitOpen)
+```
+
+## Problems
+
+| Symptom | Check |
+|---|---|
+| A VM has no Internet during provisioning | firewall: `sudo nft list set inet cc_fw egress`; VM: `gateway`, `/etc/resolv.conf` |
+| Zones cannot reach each other | firewall: `sysctl net.ipv4.ip_forward` = 1 (0 = LOCKDOWN: `journalctl -u cc-firewall`); interface names in the `define`s; `journalctl -k \| grep CC-FW` |
+| A service does not start | `journalctl -u <unit>`: look for `INTEGRITY FAIL` (config edited without `./provision.sh config`) |
+| EJBCA not ready | CA VM: `sudo docker compose logs -f ejbca` (first start takes 2-3 minutes) |

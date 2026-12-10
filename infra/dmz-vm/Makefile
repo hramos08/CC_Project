@@ -1,4 +1,5 @@
-# Docker host (DMZ: nginx + app) - shortcuts for docker compose and the scripts.
+# DMZ VM (nginx + app, containers with host network) - shortcuts for docker compose
+# and the scripts. Run on the DMZ VM (user in the docker group, or with sudo).
 # The PKI is on the CA VM (../ca-vm/Makefile).
 # Run `make` (or `make help`) to list the targets.
 #

@@ -16,7 +16,7 @@ infra/ca-vm/pki/state/
 infra/ca-vm/pki/backups/
 
 # Local environment
-infra/docker-host/.env
+infra/dmz-vm/.env
 
 # Node
 node_modules/

@@ -4,7 +4,7 @@ Debian trixie VM with two native services (no containers):
 
 | Service | Listens on | Accepts (host firewall + service config) |
 |---|---|---|
-| ORG-DB, PostgreSQL 17 | 10.30.0.10:5432 | only the app, 10.20.0.20 (`pg_hba.conf` + nftables) |
+| ORG-DB, PostgreSQL 17 | 10.30.0.10:5432 | only the DMZ VM (app), 10.20.0.10 (`pg_hba.conf` + nftables) |
 | OpenSSH | 10.30.0.10:22 | from the Internet through the Firewall VM (DNAT TCP/22) |
 
 Network: static `10.30.0.10/24`, gateway `10.30.0.1` (Firewall VM).
@@ -20,7 +20,7 @@ journalctl -u 'cc-integrity@*'    # integrity checks (every 60 s)
 
 `provision.sh` installs the packages, writes `/etc/hosts` (`pki.cc.local`),
 creates the ORG-DB passwords in `/etc/cc/secrets` (root 0700; copy them to
-`docker-host/secrets/`), the `admin` account (password locked), the database
+`dmz-vm/secrets/`), the `admin` account (password locked), the database
 `org` with the roles `app_rw` (SELECT/INSERT/UPDATE on `news`) and `app_ro`
 (SELECT), and installs the configuration with its integrity manifests.
 

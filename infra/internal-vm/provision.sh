@@ -80,5 +80,5 @@ chmod 700 /var/lib/postgresql/17/main
   cat "$HERE/services/db/setup.sql"; } | runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1
 
 info "Internal VM ready"
-echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to docker-host/secrets/ (the app's Docker secrets)."
+echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to dmz-vm/secrets/ on the DMZ VM (the app's Docker secrets)."
 ip -4 -brief addr | grep -q '10.30.0.10/24' || echo "WARNING: 10.30.0.10/24 is not configured (gateway 10.30.0.1, the Firewall VM)"

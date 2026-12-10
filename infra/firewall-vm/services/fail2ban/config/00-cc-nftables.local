@@ -4,7 +4,7 @@
 # so reloading the firewall does not remove the current bans.
 #
 # The jails (nginx failed logins, ModSecurity blocks, sshd) read the logs that
-# the Docker host and the VMs forward with rsyslog over TLS (TCP/6514); they are
+# the DMZ VM and the other VMs forward with rsyslog over TLS (TCP/6514); they are
 # added with that step.
 [DEFAULT]
 banaction          = nftables[type=allports, chain_hook=forward, blocktype=drop]

@@ -11,14 +11,14 @@ other VMs.
 |---|---|---|---|
 | `enp0s3` (WAN) | bridged / NAT network | DHCP or static | Internet, clients, attacker |
 | `enp0s8` | internal network `cc-ca` | 10.10.0.1/24 | CA VM 10.10.0.10 |
-| `enp0s9` | internal network `cc-dmz` | 10.20.0.1/24 | Docker host 10.20.0.100, nginx 10.20.0.10, app 10.20.0.20 |
+| `enp0s9` | internal network `cc-dmz` | 10.20.0.1/24 | DMZ VM 10.20.0.10 (nginx + app) |
 | `enp0s10` | internal network `cc-internal` | 10.30.0.1/24 | Internal VM 10.30.0.10 |
 
 The zone networks must be **internal networks** (not host-only): otherwise the
 physical host reaches the zones directly, without crossing the firewall. Names
 and addresses are `define`s at the top of `services/firewall/config/nftables.conf`.
-The Docker host's DMZ interface is the ipvlan parent (`DMZ_PARENT_IF`); give it
-an address outside the ipvlan `ip_range` (10.20.0.0/27), e.g. 10.20.0.100.
+Every zone has a single VM with a single address (the DMZ VM runs nginx and
+the app as containers with the VM's network).
 
 ## Usage (from the VM console, as root)
 
@@ -41,12 +41,13 @@ Default `drop` on `input` and `forward`; `invalid` dropped and
 
 | # | From | To | Port | Rule |
 |---|---|---|---|---|
-| 1 | Internet | nginx 10.20.0.10 | TCP/443 → 8080 (base) / 8443 (step 3) | DNAT, `ct status dnat` in forward |
+| 1 | Internet | DMZ VM 10.20.0.10 (nginx) | TCP/443 → 8080 (base) / 8443 (step 3) | DNAT, `ct status dnat` in forward |
 | 2 | Internet | Internal VM 10.30.0.10 | TCP/22 | DNAT; max. 10 new connections/min per IP |
-| 4 | app 10.20.0.20 | ORG-DB 10.30.0.10 | TCP/5432 | forward, no NAT |
-| 5 | nginx 10.20.0.10 | EJBCA 10.10.0.10 | TCP/8080 | forward, no NAT |
+| 4 | DMZ VM 10.20.0.10 (app) | ORG-DB 10.30.0.10 | TCP/5432 | forward, no NAT |
+| 5 | DMZ VM 10.20.0.10 (nginx) | EJBCA 10.10.0.10 | TCP/8080 | forward, no NAT |
 | 6, 7 | Internal VM 10.30.0.10 | CA VM 10.10.0.10 | TCP/8443, TCP/22 | forward, no NAT |
-| – | Docker host, CA VM, Internal VM | Firewall VM | TCP/6514 | input (rsyslog TLS → Fail2ban) |
+| 8 | Internal VM 10.30.0.10 | DMZ VM 10.20.0.10 | TCP/22 | forward, no NAT (`ssh -J`) |
+| – | DMZ VM, CA VM, Internal VM | Firewall VM | TCP/6514 | input (rsyslog TLS → Fail2ban) |
 | – | Internal VM | Firewall VM | TCP/22 | input (`ssh -J`, administration) |
 | – | host in `@egress` | Internet | 53, 80, 443, 123 | forward + masquerade, temporary |
 
@@ -58,7 +59,7 @@ Default `drop` on `input` and `forward`; `invalid` dropped and
 - Anti-spoofing: reverse-path check with `fib` (one zone cannot use another
   zone's addresses) and drop of private sources arriving on the WAN.
 - UDP/TCP 53 is not exposed: the scenario has no DNS server.
-- Flow 3 (nginx → app) is inside the DMZ segment and does not cross this VM.
+- Flow 3 (nginx → app) is inside the DMZ VM (127.0.0.1:3000) and does not cross this VM.
 
 ## Configuration integrity
 

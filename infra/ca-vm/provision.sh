@@ -33,7 +33,7 @@ fi
 info "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends postgresql-17 nftables openssl curl bc \
+apt-get install -y -q --no-install-recommends postgresql-17 nftables openssl curl bc make \
   docker.io docker-compose docker-buildx
 systemctl enable --now docker >/dev/null
 

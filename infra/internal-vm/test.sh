@@ -60,7 +60,7 @@ pgrep -x sshd >/dev/null && ! [ -f /.dockerenv ] && ok "sshd runs natively on th
 
 echo "== Host firewall"
 nft list chain inet cc_host input | grep -q 'policy drop' && ok "input policy drop" || ko "input policy is not drop"
-nft list chain inet cc_host input | grep -q 'ip saddr 10.20.0.20 tcp dport 5432' && ok "5432 only from the app (10.20.0.20)" || ko "5432 rule missing"
+nft list chain inet cc_host input | grep -q 'ip saddr 10.20.0.10 tcp dport 5432' && ok "5432 only from the DMZ VM (10.20.0.10)" || ko "5432 rule missing"
 
 echo
 echo "Result: $pass passed, $fail failed"

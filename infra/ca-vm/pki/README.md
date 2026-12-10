@@ -79,7 +79,7 @@ changed from the container's default `foo123`.
 ## Changes from the Assignment #1 plan (to justify in the report)
 
 1. **CA zone on its own VM** (professor's recommendation) instead of Docker
-   containers on the shared Docker host. The CA no longer shares a kernel with the
+   containers on a shared Docker host. The CA no longer shares a kernel with the
    public services in the DMZ.
 2. **No SoftHSM2; Root CA and Issuing CA both in EJBCA.** EJBCA Community 9.x no
    longer includes the PKCS#11 crypto token (`cryptotokens-impl` has only
