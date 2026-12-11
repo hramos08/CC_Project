@@ -1,0 +1,38 @@
+== Health of the containers
+  PASS  app is healthy
+  PASS  nginx is healthy
+== Configuration integrity (HMAC-SHA3-256)
+  PASS  app: INTEGRITY OK 3 file(s)
+  PASS  nginx: INTEGRITY OK 6 file(s)
+  PASS  modified nginx.conf detected while running
+  PASS  nginx refuses to start with a modified configuration
+  PASS  removing a line from the manifest is detected
+== Listening sockets (host network)
+  PASS  app listens only on 127.0.0.1:3000 (reachable only from nginx)
+  PASS  host firewall: input policy drop
+== TLS material (step 3)
+  PASS  nginx listens on 8443 (HTTPS)
+  PASS  nginx certificate chains to the pinned CC Root CA
+  PASS  app has the CRLs of the CC CAs (2)
+  PASS  cc-crl.timer active (CRLs refreshed every hour)
+  PASS  TLS 1.3 handshake with X25519MLKEM768, certificate valid for www.cc.local
+  PASS  secrets/ (nginx key, passwords) is 0700
+  PASS  app answers on 127.0.0.1:3000 (behind nginx)
+== Network segmentation (through the Firewall VM)
+  PASS  nginx -> 127.0.0.1:3000 is open
+  PASS  nginx -> 10.10.0.10:8080 is open
+  PASS  app -> 10.30.0.10:5432 is open
+  PASS  app -> 10.10.0.10:8443 is blocked
+  PASS  app -> 10.10.0.10:5432 is blocked
+  PASS  app -> 10.30.0.10:22 is blocked
+== No outbound Internet access
+  PASS  nginx -> 1.1.1.1:443 is blocked
+  PASS  app -> 1.1.1.1:443 is blocked
+== Least privilege
+  PASS  app runs as 'node'
+  PASS  nginx runs as 'nginx'
+  PASS  app: read-only rootfs, no-new-privileges
+  PASS  nginx: read-only rootfs, no-new-privileges
+  PASS  nginx config dir is read-only
+
+Result: 29 passed, 0 failed, 0 warnings

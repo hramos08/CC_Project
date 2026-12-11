@@ -1,0 +1,60 @@
+role: server
+== Services and integrity
+  PASS  rsyslog is active
+  PASS  fail2ban is active
+  PASS  integrity timer of rsyslog is active
+  PASS  rsyslog: INTEGRITY OK 2 file(s)
+  PASS  integrity timer of log-tls is active
+  PASS  log-tls: INTEGRITY OK 4 file(s)
+  PASS  integrity timer of fail2ban is active
+  PASS  fail2ban: INTEGRITY OK 6 file(s)
+  PASS  modified /etc/rsyslog.d/10-cc-log-server.conf detected
+  PASS  rsyslog checks the TLS files (log-tls) before it starts
+  PASS  private key root 0600
+  PASS  log certificate valid (subject=CN=log.cc.local, O=CC Lab, C=PT)
+== Log server (RELP over TLS 1.3, 6514)
+  PASS  listening on 6514
+  PASS  nftables input: 6514 accepted from 10.10.0.10
+  PASS  nftables input: 6514 accepted from 10.20.0.10
+  PASS  nftables input: 6514 accepted from 10.30.0.10
+  PASS  6514 accepted only from the three VMs
+  PASS  TLS 1.3
+  PASS  key exchange X25519MLKEM768 (hybrid post-quantum)
+  PASS  server certificate verifies against the CC chain
+  PASS  client without a certificate refused (certificate required)
+  PASS  TLS 1.2 refused
+  PASS  classical P-256 only: refused
+  PASS  valid CC certificate with a name not in permittedPeer (log.cc.local): refused
+== Logs received (markers of test-logs.sh on each VM, last 24 h)
+  PASS  DMZ VM -> /var/log/cc/10.20.0.10/cc-log-test.log: dmz cc-log-test: CC-LOG-TEST dmz 2026-12-11T19:16:06Z
+  PASS  Internal VM -> /var/log/cc/10.30.0.10/cc-log-test.log: internal cc-log-test: CC-LOG-TEST internal 2026-12-11T19:17:01Z
+  PASS  CA VM -> /var/log/cc/10.10.0.10/cc-log-test.log: ca cc-log-test: CC-LOG-TEST ca 2026-12-11T19:16:28Z
+  PASS  /var/log/cc/10.30.0.10/sshd-session.log: 1272 line(s)
+  PASS  /var/log/cc/10.20.0.10/app.log: 46 line(s)
+  PASS  /var/log/cc/10.20.0.10/nginx.log: 772 line(s)
+== Fail2ban: jails
+  PASS  jails: cc-app-login,cc-nginx-login-limit,cc-nginx-modsecurity,cc-sshd
+  PASS  cc-sshd: banned after 3 failures in 10 min, for 30 min
+  PASS  cc-app-login: banned after 3 failures in 10 min, for 30 min
+  PASS  cc-nginx-login-limit: banned after 3 failures in 10 min, for 30 min
+  PASS  never bans the zone 10.10.0.0/24
+  PASS  never bans the zone 10.20.0.0/24
+  PASS  never bans the zone 10.30.0.0/24
+== Fail2ban: filters (lines in the format of the log server)
+  PASS  cc-sshd: failed connections (4 matched)
+  PASS  cc-sshd: not counted: success, session limit, scanner (0 matched)
+  PASS  cc-sshd: address injected in the user name ignored, real peer counted (203.0.113.7)
+  PASS  cc-app-login: LOGIN FAIL (password, unknown user, TOTP) (3 matched)
+  PASS  cc-app-login: not counted: LOGIN OK, other programs (0 matched)
+  PASS  cc-nginx-modsecurity: ModSecurity denial (1 matched)
+  PASS  cc-nginx-modsecurity: address injected in the request (access log) not counted (0 matched)
+  PASS  cc-nginx-limit: limit_req zone login (1 matched)
+  PASS  cc-nginx-limit: zone site (general rate limit) not counted (0 matched)
+== Fail2ban: ban in nftables (forward hook)
+  PASS  banned address in inet f2b-table
+  PASS  f2b-chain: hook forward, priority -1 (before inet cc_fw)
+  PASS  banned addresses dropped (all ports)
+  PASS  unban removes it
+  PASS  modified jail (maxretry 500) detected
+
+Result: 51 passed, 0 failed

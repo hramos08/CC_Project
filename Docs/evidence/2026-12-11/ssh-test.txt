@@ -1,0 +1,35 @@
+== Bootstrap (plain key: may only print its certificate)
+  PASS  plain admin key: no shell ('id' answered with the certificate)
+  PASS  plain admin key: no forwarding
+        Signing CA: ED25519 SHA256:BzUXy5AZl0fPhBs/hClJDxMCDgOgQP0xQ054Ee/AcJU (using ssh-ed25519)
+        Key ID: "admin"
+        Serial: 2
+        Valid: from 2026-12-11T18:16:18 to 2027-01-10T18:21:18
+== Certificate login, server identity, cryptography
+  PASS  certificate of the CC SSH user CA: logged in as admin
+  PASS  server presented a host certificate signed by the pinned host CA (no TOFU)
+  PASS  key exchange mlkem768x25519-sha256 (hybrid post-quantum)
+  PASS  cipher aes256-gcm@openssh.com
+  PASS  weak cipher aes128-ctr refused
+== Refused
+  PASS  password / keyboard-interactive not offered: admin@172.16.164.143: Permission denied (publickey).
+  PASS  unknown key refused
+  PASS  certificate with principal admin from another CA refused
+  PASS  root login refused (PermitRootLogin no, AllowUsers admin)
+== Forwarding (PermitOpen)
+  PASS  -L/-W to 10.10.0.10:8443 allowed
+  PASS  -L/-W to 10.10.0.10:22 allowed
+  PASS  -W to 10.30.0.10:5432 refused (administratively prohibited)
+  PASS  -W to 10.10.0.10:8080 refused (administratively prohibited)
+  PASS  -W to 127.0.0.1:22 refused (administratively prohibited)
+  PASS  -W to 1.1.1.1:443 refused (administratively prohibited)
+  PASS  remote forwarding (-R) refused
+  PASS  agent forwarding refused
+== Simultaneous sessions (limit 5, all users)
+  PASS  5 simultaneous connections open (ssh -N)
+  PASS  6th login refused: ssh: connect to host 172.16.164.143 port 22: Operation timed out
+  PASS  6th connection cannot forward either
+  PASS  after closing them: login works again
+  PASS  MaxSessions 1: a second session in the same connection refused ("Session open refused by peer")
+
+PASS 24  FAIL 0

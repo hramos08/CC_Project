@@ -1,0 +1,66 @@
+== Services
+  PASS  postgresql@17-main is active
+  PASS  ssh is active
+  PASS  nftables is active
+  PASS  integrity timer of db is active
+  PASS  integrity timer of db-tls is active
+  PASS  integrity timer of ssh is active
+  PASS  integrity timer of ssh-ca is active
+  PASS  integrity timer of host is active
+  PASS  integrity timer of rsyslog is active
+  PASS  integrity timer of log-tls is active
+== Configuration integrity (HMAC-SHA3-256)
+  PASS  db: INTEGRITY OK 2 file(s)
+  PASS  db-tls: INTEGRITY OK 5 file(s)
+  PASS  ssh: INTEGRITY OK 3 file(s)
+  PASS  ssh-ca: INTEGRITY OK 9 file(s)
+  PASS  host: INTEGRITY OK 1 file(s)
+  PASS  rsyslog: INTEGRITY OK 1 file(s)
+  PASS  log-tls: INTEGRITY OK 4 file(s)
+  PASS  modified pg_hba.conf detected
+  PASS  PostgreSQL refuses to start with a modified configuration
+  PASS  removing a line from the manifest is detected
+  PASS  postgresql.conf owned by root (postgres cannot change it)
+== ORG-DB
+  PASS  PostgreSQL listens only on 10.30.0.10
+  PASS  connection from 10.30.0.10 (not the app) rejected by pg_hba.conf
+  PASS  app_ro: INSERT on news -> permission denied
+  PASS  app_rw: INSERT on news allowed
+  PASS  data directory 0700 postgres
+  PASS  admin (SSH) has no access to the database files
+== ORG-DB: TLS
+  PASS  ssl = on
+  PASS  minimum protocol TLSv1.3
+  PASS  pg_hba.conf: TCP only with hostssl + scram-sha-256 (no host/hostnossl accepts)
+  PASS  server key root:postgres 0640 (PostgreSQL reads it, cannot change it)
+  PASS  server key ECDSA P-384
+  PASS  certificate issued by the CC Issuing CA (EJBCA)
+  PASS  CC Root CA fingerprint pinned (8caf14e578724de8b0c3d016f167d0142f7d64c74782d668f69da31a3255c6f8)
+  PASS  certificate chains to the PINNED CC Root CA (TLS server, db.cc.local, 10.30.0.10)
+  PASS  network.conf: TCP on 10.30.0.10 only with ssl = on (written by tls.sh after the check)
+  PASS  ALTER SYSTEM disabled (ssl / listen_addresses cannot be changed outside the protected files)
+  PASS  certificate of a fake 'CC Root CA' (same names, other key) refused by the pin
+  PASS  TLS 1.3 handshake, certificate valid for db.cc.local: Cipher is TLS_AES_256_GCM_SHA384, Peer Temp Key: ECDH, secp384r1
+  PASS  TLS 1.2 refused
+  PASS  connection without TLS rejected (hostnossl reject)
+  PASS  libpq sslmode=verify-full accepts the server (then pg_hba rejects this address)
+  PASS  modified TLS certificate detected
+== SSH
+  PASS  password authentication refused
+  PASS  key exchange negotiated: mlkem768x25519-sha256
+  PASS  sshd runs natively on the VM (no container)
+== SSH: certificates, sessions, forwarding (step 4)
+  PASS  sshd -T: certificates only, MaxSessions 1, MaxStartups, PermitOpen (17 settings)
+  PASS  trusted SSH user CA = pinned fingerprint (SHA256:BzUXy5AZl0fPhBs/hClJDxMCDgOgQP0xQ054Ee/AcJU)
+  PASS  host certificate and admin certificate valid, not revoked
+  INFO  bootstrap on: the plain admin key can only print its certificate (sudo ./ssh-ca.sh bootstrap off)
+  PASS  authorized keys root-owned (admin cannot add keys)
+  PASS  certificate (principal admin) from a CA that is not pinned: refused
+  PASS  PAM account phase: cc-ssh-maxsessions 5
+  PASS  counter: 1 open SSH session(s) -> a login is refused at limit 1, allowed at 2
+  PASS  rogue CA added to user_ca.pub: detected
+== Host firewall
+  PASS  input policy drop
+  PASS  5432 only from the DMZ VM (10.20.0.10)
+
+Result: 56 passed, 0 failed

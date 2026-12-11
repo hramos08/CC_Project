@@ -1,0 +1,17 @@
+role: internal
+== Services and integrity
+  PASS  rsyslog is active
+  PASS  integrity timer of rsyslog is active
+  PASS  rsyslog: INTEGRITY OK 1 file(s)
+  PASS  integrity timer of log-tls is active
+  PASS  log-tls: INTEGRITY OK 4 file(s)
+  PASS  modified /etc/rsyslog.d/10-cc-log-forward.conf detected
+  PASS  rsyslog checks the TLS files (log-tls) before it starts
+  PASS  private key root 0600
+  PASS  log certificate valid (subject=CN=internal.cc.local, O=CC Lab, C=PT)
+== Forwarding to the Firewall VM
+  PASS  log.cc.local = 10.30.0.1 (Firewall VM in this zone)
+  PASS  RELP/TLS connection established to 10.30.0.1:6514
+  INFO  marker sent: "CC-LOG-TEST internal 2026-12-11T19:17:01Z" (checked by test-logs.sh on the Firewall VM)
+
+Result: 11 passed, 0 failed

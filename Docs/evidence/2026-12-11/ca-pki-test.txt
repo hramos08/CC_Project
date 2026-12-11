@@ -1,0 +1,57 @@
+== 1. Root CA kept offline in EJBCA
+  PASS  no certificate issued by the root while offline
+  PASS  CC Root CA status in EJBCA: offline (5)
+  PASS  root token PIN: root-only file on the VM (0600)
+  PASS  root PIN is not mounted in the ejbca container
+== 2. CA keys in EJBCA crypto tokens (PINs from secrets)
+  PASS  crypto token of CC Root CA present
+  PASS  crypto token of CC Issuing CA present
+  PASS  secrets directory on the VM is 0700
+== 3. CA services not exposed
+  PASS  EJBCA-DB listens only on 127.0.0.1
+  PASS  host firewall: input policy drop
+  PASS  8080 (OCSP/CRL) only from Nginx
+  PASS  8443/22 only from the SSH server (Internal VM)
+== 4. Configuration integrity
+  PASS  ejbca: INTEGRITY OK 1 file(s)
+  PASS  ejbca-db: INTEGRITY OK 2 file(s)
+  PASS  host: INTEGRITY OK 1 file(s)
+== 5. Configuration files of EJBCA-DB owned by root
+  PASS  pg_hba.conf root 0644 (postgres cannot change it)
+== 6. CA database (EJBCA-DB) integrity
+  PASS  INTEGRITY OK CA database matches the sealed baseline
+== 7. Issuance from a CSR (private key generated on the service side)
+  PASS  certificate issued for pki-test
+  PASS  chain verifies: leaf -> CC Issuing CA -> CC Root CA
+  PASS  certificate public key matches the key kept by the service
+  PASS  key is ECDSA P-384 (ASN1OID:secp384r1)
+  PASS  a CSR with an RSA-2048 key is refused by the profile (ECDSA P-384 only)
+== 8. Status before revocation: OCSP and CRL
+  PASS  OCSP: good
+  PASS  CRL downloadable from the CDP URL in the certificate
+== 9. Revocation
+  PASS  certificate revoked (reason keyCompromise)
+  PASS  OCSP: revoked
+  PASS  serial 14C179370286EB0000E51DE074568EC6D95E68DB is in the new CRL
+  PASS  CRL published at the CDP URL contains the serial
+  PASS  openssl verify with CRLs: certificate revoked
+== 10. CA database integrity after the legitimate revocation, and after tampering
+  PASS  baseline re-sealed by the revocation script
+  PASS  direct UPDATE that 'un-revokes' the certificate is detected
+  PASS  certificate revoked again through the PKI procedure
+== 11. Administration interface (8443): client certificate required
+  PASS  without client certificate: 'Authorization Denied - No client certificate was presented'
+  PASS  with the SuperAdmin certificate: admin home page (CA functions) is shown
+== 12. EJBCA <-> EJBCA-DB: same VM, loopback only
+  PASS  EJBCA's connections come from 127.0.0.1 (same VM)
+  PASS  EJBCA-DB unreachable on the VM address 10.10.0.10
+== 13. SSH CA (OpenSSH certificates)
+  PASS  SSH CA private keys: root only (dir 0700, keys 0600)
+  PASS  separate user CA and host CA keys
+  PASS  SSH CA records (keys, index, serial, KRL): integrity OK
+  PASS  KRL readable: 0 revoked of 2 issued
+  PASS  non-Ed25519 key refused
+  PASS  signing a CA key refused
+  PASS  ID with shell characters refused
+
+Result: 42 passed, 0 failed

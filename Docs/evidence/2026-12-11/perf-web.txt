@@ -1,0 +1,28 @@
+== Web service performance (2026-12-11T19:20:09Z, client -> 172.16.164.143:443, N=50)
+   client:  CPU(s), , OpenSSL 4.1.1, curl 8.23.0
+   key exchange offered X25519MLKEM768 -> negotiated: X25519MLKEM768
+   key exchange offered X25519 -> negotiated: X25519
+   key exchange offered secp384r1 -> negotiated: secp384r1
+
+B-nginx-tls13-mlkem  (HTTP 200 x50  )
+    TCP connect          n=50  mean=1.33  median=1.34  p95=1.69  min=0.70  max=2.08 ms
+    TCP + TLS handshake  n=50  mean=6.13  median=6.11  p95=7.13  min=3.62  max=8.25 ms
+    first byte           n=50  mean=12.45  median=12.52  p95=15.98  min=6.32  max=21.71 ms
+    total                n=50  mean=12.55  median=12.61  p95=16.10  min=6.43  max=21.85 ms
+C-nginx-tls13-x25519  (HTTP 200 x50  )
+    TCP connect          n=50  mean=1.32  median=1.27  p95=1.78  min=0.58  max=2.90 ms
+    TCP + TLS handshake  n=50  mean=5.80  median=5.59  p95=7.25  min=2.81  max=14.64 ms
+    first byte           n=50  mean=11.51  median=11.35  p95=15.83  min=4.49  max=19.70 ms
+    total                n=50  mean=11.60  median=11.45  p95=15.91  min=4.64  max=19.79 ms
+D-nginx-tls13-p384  (HTTP 200 x50  )
+    TCP connect          n=50  mean=1.24  median=1.25  p95=1.69  min=0.58  max=2.04 ms
+    TCP + TLS handshake  n=50  mean=6.94  median=7.04  p95=8.69  min=2.93  max=9.66 ms
+    first byte           n=50  mean=12.68  median=13.00  p95=17.25  min=4.47  max=17.95 ms
+    total                n=50  mean=12.77  median=13.11  p95=17.33  min=4.54  max=18.19 ms
+E-keepalive  (HTTP 200 x35  ) -       35 requests on one TLS connection
+    first request total  12.09 ms (handshake 6.34 ms)
+    next requests total  n=34  mean=2.08  median=1.40  p95=4.93  min=1.01  max=9.49 ms
+F-login  (POST wrong password; nginx allows 10/min, so few samples)
+    user perf-nobody  GET 12.4 ms  ·  POST (Argon2id) 85.2 ms  ·  HTTP 401 401
+
+Samples: /tmp/cc-perf-20261211-192009/*.csv (connect appconnect starttransfer total code, in seconds)
