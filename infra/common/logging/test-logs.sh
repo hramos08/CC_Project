@@ -74,7 +74,10 @@ else
     grep -q "ip saddr $a tcp dport 6514" <<<"$rules" && ok "nftables input: 6514 accepted from $a" || ko "no 6514 rule for $a"
   done
   [ "$(grep -c 'dport 6514' <<<"$rules")" = 3 ] && ok "6514 accepted only from the three VMs" || ko "unexpected 6514 rules: $(grep 'dport 6514' <<<"$rules")"
-  s() { timeout 6 openssl s_client -connect 10.10.0.1:6514 -servername log.cc.local -CAfile /etc/cc/log-tls/ca.pem "$@" </dev/null 2>&1; }
+  # stdin open for 1 s: in TLS 1.3 the server refuses a missing client certificate
+  # with an alert sent after the handshake; with </dev/null s_client could close
+  # the connection before reading it (the "certificate required" check was flaky).
+  s() { sleep 1 | timeout 6 openssl s_client -connect 10.10.0.1:6514 -servername log.cc.local -CAfile /etc/cc/log-tls/ca.pem "$@" 2>&1; }
   out=$(s)
   grep -q 'Protocol: TLSv1.3' <<<"$out" && ok "TLS 1.3" || ko "protocol: $(grep -m1 Protocol <<<"$out")"
   grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' <<<"$out" && ok "key exchange X25519MLKEM768 (hybrid post-quantum)" || ko "group: $(grep -m1 'group' <<<"$out")"
