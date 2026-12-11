@@ -58,7 +58,11 @@ out=$(dc exec -T nginx sh /opt/integrity/integrity.sh verify 2>&1)
 dc restart nginx >/dev/null 2>&1; sleep 3
 if dc logs --no-log-prefix --tail 5 nginx | grep -q "refusing to start"; then ok "nginx refuses to start with a modified configuration"; else ko "nginx started with a modified configuration"; fi
 cp "$backup" "$conf"; rm -f "$backup"
-dc up -d nginx >/dev/null 2>&1
+# The refused start left nginx in Docker's restart loop, whose back-off delay grows:
+# "up -d" does not cut it short, so restart it now and wait until it runs again
+# (otherwise the next tests exec into a container that is still "restarting").
+dc restart nginx >/dev/null 2>&1
+for _ in $(seq 30); do dc exec -T nginx true >/dev/null 2>&1 && break; sleep 1; done
 
 man=services/nginx/integrity/MANIFEST
 backup=$(mktemp)
