@@ -26,7 +26,16 @@ install_config() {
   # (pin + csr/install); until then the messages wait in the disk queue.
   "$HERE/../common/logging/log-tls.sh" init
   sh "$HERE/../common/integrity/vm-install.sh" rsyslog "$HERE/services/rsyslog" rsyslog.service
-  rsyslogd -N1 >/dev/null
+  # Until the log certificate is installed (log-tls.sh, INSTALL.md step 8),
+  # rsyslogd -N1 reports its TLS files in /etc/cc/log-tls as missing: only that
+  # error is tolerated (rsyslog runs, the RELP channel starts after the install).
+  local rs_out
+  if ! rs_out=$(rsyslogd -N1 2>&1); then
+    if grep 'error' <<<"$rs_out" | grep -qv "/etc/cc/log-tls/.* couldn't be accessed"; then
+      echo "$rs_out" >&2; exit 1
+    fi
+    echo "rsyslog: no log certificate yet, the RELP channel starts after log-tls.sh install (step 8)"
+  fi
   systemctl restart rsyslog
 }
 
