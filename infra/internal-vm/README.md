@@ -5,7 +5,7 @@ Debian trixie VM with two native services (no containers):
 | Service | Listens on | Accepts (host firewall + service config) |
 |---|---|---|
 | ORG-DB, PostgreSQL 17 | 10.30.0.10:5432, **TLS 1.3 only** (only the Unix socket until it has a CC certificate) | only the DMZ VM (app), 10.20.0.10 (`pg_hba.conf` + nftables) |
-| OpenSSH | 10.30.0.10:22 | from the Internet through the Firewall VM (DNAT TCP/22) |
+| OpenSSH | 10.30.0.10:22, **OpenSSH certificates only**, at most 5 sessions | from the Internet through the Firewall VM (DNAT TCP/22) |
 
 Network: static `10.30.0.10/24`, gateway `10.30.0.1` (Firewall VM).
 
@@ -17,7 +17,12 @@ sudo ./provision.sh config        # after an intended change in services/*/confi
 sudo ./tls.sh pin <SHA256>        # once: fingerprint of the CC Root CA (read on the CA VM console)
 sudo ./tls.sh request             # TLS certificate of ORG-DB from EJBCA (once the CA VM is ready)
 sudo ./tls.sh status              # pin, network mode, certificate, TLS of the open connections
+sudo ./ssh-ca.sh pin SHA256:...   # once: fingerprint of the SSH user CA (CA VM console, make ssh-ca)
+sudo ./ssh-ca.sh request          # host certificate + admin certificate from the SSH CA (CA VM)
+sudo ./ssh-ca.sh krl              # install the current KRL after a revocation on the CA VM
+sudo ./ssh-ca.sh status           # pin, CAs, certificates, KRL, bootstrap, open sessions
 sudo ./test.sh                    # tests (evidence for the report)
+./test-ssh.sh                     # from the administrator's computer: SSH tests (INSTALL step 8)
 journalctl -u 'cc-integrity@*'    # integrity checks (every 60 s)
 ```
 
@@ -85,6 +90,39 @@ has no setting for them); all are AEAD.
 Mutual TLS (optional, step 3): give the app a `CC-TLS-Client` certificate, set
 `ssl_ca_file` + a CRL in `postgresql.conf` and `clientcert=verify-full` in `pg_hba.conf`.
 
+## SSH server (step 4)
+
+| Policy | How | Where |
+|---|---|---|
+| **Authentication with certificates** | `TrustedUserCAKeys` = the CC SSH user CA (Ed25519, on the CA VM, independent of EJBCA: OpenSSH does not use X.509), only after its fingerprint matches the **pin** typed from the CA VM console. `AuthorizedPrincipalsFile`: the certificate must name the principal `admin`. Passwords, keyboard-interactive and root login off; `AllowUsers admin` | `sshd_config`, `/etc/ssh/cc/` (`ssh-ca.sh`) |
+| User certificates | Ed25519 keys only; signed with `-O clear -O permit-pty -O permit-port-forwarding` (no agent / X11 forwarding, no `~/.ssh/rc`); 30 days; serial + key ID logged at every login (`LogLevel VERBOSE`) | `ca-vm/pki/ssh-ca.sh` |
+| Revocation | KRL (`RevokedKeys`): `make ssh-revoke SERIAL=` on the CA VM, `./ssh-ca.sh krl` here; sshd refuses every key if the KRL is missing | `/etc/ssh/cc/revoked.krl` |
+| **Server identity** | host certificate (`HostCertificate`) signed by the CC SSH host CA for `ssh.cc.local` and `10.30.0.10`; clients trust the host CA (`@cert-authority`), so a man in the middle cannot present another key (no trust on first use) | `/etc/ssh/ssh_host_ed25519_key-cert.pub` |
+| No user-managed keys | `AuthorizedKeysFile /etc/ssh/cc/authorized_keys/%u`, root-owned: an administrator cannot add a key that bypasses the CA | `ssh-ca.sh` |
+| **5 simultaneous sessions** | `cc-ssh-maxsessions` (`pam_exec`, PAM **account** phase) counts the sshd sessions in systemd-logind (all users, with or without a terminal: shell, scp, `-N`/`-L` tunnels, `-J`) and refuses the 6th login, so sshd closes it. A second check in the session phase catches two logins at the same instant. `MaxSessions 1`: one session per connection, so multiplexing cannot hide sessions. Refusals: `cc-ssh-limit` in the journal | `pam-sshd`, `cc-ssh-maxsessions` |
+| Unauthenticated / brute force | `MaxStartups 10:30:60`, `PerSourceMaxStartups 3`, `LoginGraceTime 30`, `MaxAuthTries 3`, `PerSourcePenalties` (5 s per failed authentication, refused from 15 s, max 600 s); Fail2ban on the Firewall VM on top | `sshd_config` |
+| **Forwarding** | `AllowTcpForwarding local` + `PermitOpen 10.10.0.10:8443` (EJBCA admin UI) `10.10.0.10:22` `10.20.0.10:22` `10.30.0.1:22` (other VMs, `ssh -J`); no remote forwarding (`PermitListen none`), tunnels, agent or X11 forwarding. ORG-DB (5432) cannot be reached through SSH | `sshd_config` |
+| Cryptography | `mlkem768x25519-sha256` (hybrid post-quantum), `sntrup761x25519-sha512`, `curve25519-sha256`; `chacha20-poly1305` / `aes256-gcm`; `hmac-sha2-512-etm`; Ed25519 host, user and CA keys | `sshd_config` |
+| **Integrity** | manifest `ssh` (`sshd_config`, `/etc/pam.d/sshd`, `cc-ssh-maxsessions`) and `ssh-ca` (trusted CA, pin, principals, KRL, keys, certificates): sshd refuses to start on a mismatch, checked every 60 s | `vm-install.sh`, `ssh-ca.sh` |
+
+Changes from the Assignment #1 plan (to justify in the report):
+
+- **Session limit with `pam_exec` instead of `pam_limits maxsyslogins 5`**: tested on
+  Debian 13, `maxsyslogins` counts through systemd-logind and also counts the
+  "manager" session (`systemd --user`) of each logged-in user, so "5" allows 4
+  sessions or fewer; and when `pam_limits` refuses, sshd does not close the
+  connection, it only restricts it, so the refused connection keeps its place.
+  Assignment #1 already named a `pam_exec` counter as the fallback.
+- **SSH not in its own container** (see below): forwarding is limited by `PermitOpen`.
+- **Host certificate** in addition to the planned user certificates.
+
+Bootstrap of the administrator's certificate: the administrator's computer
+reaches the zones only through SSH, which needs the certificate. `provision.sh`
+(with `ADMIN_PUBKEY`) therefore adds the admin key with
+`restrict,expiry-time=+24h,command="cat <its certificate>"`: that key can print
+its own (public) certificate and nothing else (no shell, no forwarding, no
+terminal). `./ssh-ca.sh bootstrap off` removes it.
+
 ## Configuration integrity
 
 `../common/integrity/vm-install.sh <svc> services/<svc> <unit>`:
@@ -98,12 +136,12 @@ Mutual TLS (optional, step 3): give the app a `CC-TLS-Client` certificate, set
 - `cc-integrity@<svc>.timer` checks every 60 s; failures are logged as
   `INTEGRITY FAIL <file>` in the journal and the unit shows in `systemctl --failed`.
 
-Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key, certificates, `network.conf` and pinned root, by `tls.sh`), `ssh` (sshd_config), `host` (nftables.conf).
+Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key, certificates, `network.conf` and pinned root, by `tls.sh`), `ssh` (sshd_config, PAM, session counter), `ssh-ca` (trusted CA, pin, principals, KRL, certificates, by `ssh-ca.sh`), `host` (nftables.conf).
 
 ## SSH and the database on the same VM
 
 SSH is no longer isolated in its own container, so the isolation from the
 database data is done on the VM: the data directory is `0700 postgres`, the
 configuration is owned by root, `admin` is not in the `postgres` group and has no
-sudo for PostgreSQL, and forwarding is limited by `PermitOpen` (step 4) to the
-EJBCA admin UI (10.10.0.10:8443) and the CA VM (10.10.0.10:22).
+sudo, and forwarding is limited by `PermitOpen` to the EJBCA admin UI
+(10.10.0.10:8443) and the SSH of the other VMs: 5432 is not reachable through SSH.

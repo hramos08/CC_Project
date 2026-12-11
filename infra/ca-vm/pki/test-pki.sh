@@ -115,6 +115,24 @@ addr=$(psql_ejbca -c "select distinct coalesce(host(client_addr),'local') from p
 out=$(PGCONNECT_TIMEOUT=3 psql "host=10.10.0.10 user=ejbca dbname=ejbca" -c 'select 1' 2>&1)
 [[ $out == *"refused"* || $out == *"could not connect"* ]] && ok "EJBCA-DB unreachable on the VM address 10.10.0.10" || ko "via 10.10.0.10: $out"
 
+echo "== 13. SSH CA (OpenSSH certificates)"
+if [ -s secrets/ssh-ca/user_ca ]; then
+  [ "$(stat -c '%U %a' secrets/ssh-ca)" = "root 700" ] && [ "$(stat -c '%U %a' secrets/ssh-ca/user_ca)" = "root 600" ] \
+    && [ "$(stat -c '%U %a' secrets/ssh-ca/host_ca)" = "root 600" ] && ok "SSH CA private keys: root only (dir 0700, keys 0600)" \
+    || ko "SSH CA permissions: $(stat -c '%U %a %n' secrets/ssh-ca secrets/ssh-ca/*)"
+  [ "$(ssh-keygen -lf secrets/ssh-ca/user_ca.pub | awk '{print $2}')" != "$(ssh-keygen -lf secrets/ssh-ca/host_ca.pub | awk '{print $2}')" ] \
+    && ok "separate user CA and host CA keys" || ko "user CA = host CA"
+  out=$(pki/ssh-ca.sh verify 2>&1); [[ $out == *"integrity OK"* ]] && ok "SSH CA records (keys, index, serial, KRL): integrity OK" || ko "SSH CA: $out"
+  ssh-keygen -Q -l -f pki/trust/ssh_revoked.krl >/dev/null 2>&1 && ok "KRL readable: $(awk -F'\t' '$8=="revoked"' pki/state/ssh-ca.index | wc -l) revoked of $(wc -l < pki/state/ssh-ca.index) issued" || ko "KRL unreadable"
+  t=$(mktemp -d); ssh-keygen -q -t rsa -b 3072 -N '' -f "$t/rsa"
+  out=$(pki/ssh-ca.sh sign-user "$t/rsa.pub" test-rsa admin 2>&1); [[ $out == *"only Ed25519"* ]] && ok "non-Ed25519 key refused" || ko "RSA key: $out"
+  out=$(pki/ssh-ca.sh sign-user secrets/ssh-ca/user_ca.pub test-ca admin 2>&1); [[ $out == *"CA key"* ]] && ok "signing a CA key refused" || ko "CA key: $out"
+  out=$(pki/ssh-ca.sh sign-user "$t/rsa.pub" 'x;rm' admin 2>&1); [[ $out == *"bad ID"* ]] && ok "ID with shell characters refused" || ko "bad ID: $out"
+  rm -rf "$t"
+else
+  echo "  INFO  SSH CA not created yet: sudo make ssh-ca"
+fi
+
 echo
 echo "Result: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

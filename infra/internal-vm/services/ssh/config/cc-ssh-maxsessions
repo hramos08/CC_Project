@@ -1,0 +1,44 @@
+#!/bin/sh
+# Limit of simultaneous SSH sessions on this VM (all users together), run by
+# pam_exec from /etc/pam.d/sshd:
+#
+#   account  required pam_exec.so quiet /usr/local/sbin/cc-ssh-maxsessions 5
+#   session  required pam_exec.so quiet /usr/local/sbin/cc-ssh-maxsessions 5
+#
+# Counts the sessions of service sshd, class "user", state active/online, in
+# systemd-logind. Every SSH connection is one such session, with or without a
+# terminal (shell, command, scp, ssh -N / -L tunnel, ssh -J jump).
+#
+# Why not pam_limits maxsyslogins (the plan of Assignment #1): on Debian 13 it also
+# counts the "manager" session (systemd --user) of each logged-in user, so "5"
+# becomes 4 or fewer; and a session refused by pam_limits is not closed by sshd,
+# only restricted, so it keeps its place.
+#
+# account phase:      the new login is not registered yet -> refuse if count >= MAX
+#                     (sshd then closes the connection: "Access denied").
+# open_session phase: the new session is registered       -> refuse if count >  MAX
+#                     (race of two logins at the same instant).
+# Refusals go to the journal (auth.warning, tag cc-ssh-limit).
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+MAX=${1:-5}
+
+case "${PAM_TYPE:-}" in
+  account|open_session) ;;
+  *) exit 0 ;;                       # close_session etc.: nothing to check
+esac
+
+n=0
+for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+  props=$(loginctl show-session "$s" -p Service -p Class -p State 2>/dev/null)
+  case "$props" in *Service=sshd*) ;; *) continue ;; esac
+  case "$props" in *Class=user*)   ;; *) continue ;; esac
+  case "$props" in *State=active*|*State=online*) n=$((n + 1)) ;; esac
+done
+
+if [ "$PAM_TYPE" = account ]; then over=$((n >= MAX)); else over=$((n > MAX)); fi
+if [ "$over" = 1 ]; then
+  logger -t cc-ssh-limit -p auth.warning \
+    "SSH SESSION LIMIT: refused user=${PAM_USER:-?} rhost=${PAM_RHOST:-?} sessions=$n max=$MAX phase=$PAM_TYPE"
+  exit 1
+fi
+exit 0

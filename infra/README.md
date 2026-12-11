@@ -28,7 +28,7 @@ container entrypoint wrapper and, for the VMs, `vm-install.sh` + `cc-integrity@.
 | # | From | To | Port | Purpose |
 |---|---|---|---|---|
 | 1 | Internet | Firewall VM -> DMZ VM 10.20.0.10 (nginx) | TCP/443 (DNAT -> 8443), TCP/80 (DNAT -> 8080) | HTTPS (TLS 1.3); 80 only answers 301 -> https |
-| 2 | Internet | Firewall VM -> Internal VM 10.30.0.10 | TCP/22 (DNAT) | SSH (administration) |
+| 2 | Internet | Firewall VM -> Internal VM 10.30.0.10 | TCP/22 (DNAT) | SSH (administration), OpenSSH certificates only, max 5 sessions |
 | 3 | nginx | app | 127.0.0.1:3000 | HTTP inside the DMZ VM (does not cross the network) |
 | 4 | DMZ VM 10.20.0.10 (app) | ORG-DB 10.30.0.10 | TCP/5432 | PostgreSQL over TLS 1.3 (verify-full + CRL) |
 | 5 | DMZ VM 10.20.0.10 (nginx, `tls.sh crl`) | EJBCA 10.10.0.10 | TCP/8080 | OCSP (stapling) and CRL |

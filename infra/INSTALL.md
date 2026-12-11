@@ -134,7 +134,13 @@ cd ~/CC_Project/infra/ca-vm
 sudo ./provision.sh              # PostgreSQL, Docker, secrets, nftables, EJBCA (first start 2-3 min)
 sudo make pki-setup              # CC Root CA + CC Issuing CA in EJBCA, profiles, admin cert
 sudo make pki-test
+sudo make ssh-ca                 # SSH CA (OpenSSH certificates): note the two fingerprints it prints
 ```
+
+Write down, from this console, the **SSH user CA** and **SSH host CA**
+fingerprints (`SHA256:...`, also `ssh-keygen -lf pki/trust/ssh_user_ca.pub` /
+`ssh_host_ca.pub`) and the CC Root CA fingerprint (step 6): they are typed on the
+other machines, so the trust anchors never depend on the network.
 
 ## 6. Internal VM
 
@@ -145,6 +151,8 @@ sudo ADMIN_PUBKEY=~/cc_admin.pub ./provision.sh
 #   openssl x509 -in ~/CC_Project/infra/ca-vm/pki/trust/cc-root-ca.pem -noout -fingerprint -sha256
 sudo ./tls.sh pin 'AA:BB:...'    # type that fingerprint here (once)
 sudo ./tls.sh request            # ORG-DB TLS certificate from EJBCA (asks for the password of cc on the CA VM, then sudo)
+sudo ./ssh-ca.sh pin 'SHA256:...'   # SSH user CA fingerprint of step 5
+sudo ./ssh-ca.sh request            # host certificate of sshd + certificate of the admin key (CA VM over SSH)
 sudo cat /etc/cc/secrets/db_app_rw_password; echo; sudo cat /etc/cc/secrets/db_app_ro_password   # for step 7
 sudo ./test.sh
 ```
@@ -157,6 +165,12 @@ and type it on the Internal VM console, not over the network. Until the
 certificate is installed, PostgreSQL listens **only on the Unix socket** (no TCP,
 no self-signed certificate): the app cannot connect yet, by design.
 Keep `/etc/cc/tls/db/ca.pem`: the app needs it (step 3).
+
+`ssh-ca.sh request` does the same for SSH: the public host key and the admin's
+public key go to the CA VM (`make ssh-sign-host` / `ssh-sign-user`), the
+certificates and the KRL come back and are installed only if the user CA matches
+the **pinned** fingerprint. From then on sshd accepts only certificates of that CA
+with the principal `admin` (see `internal-vm/README.md`, "SSH").
 
 ## 7. DMZ VM
 
@@ -197,16 +211,70 @@ Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Intern
 
 ## 8. From the Mac (the "Internet")
 
+WAN address of the Firewall VM: in the firewall, `ip -4 -br addr show enp2s0`.
+
+**SSH** (certificates only, see `internal-vm/README.md`):
+
 ```bash
-# WAN address of the Firewall VM: in the firewall, ip -4 -br addr show enp2s0
+# 1. The certificate of the admin key: the plain key can only print it (bootstrap)
+ssh -i ~/.ssh/cc_admin -o HostKeyAlias=ssh.cc.local -o UserKnownHostsFile=~/.ssh/cc_known_hosts \
+    admin@<firewall-wan-ip> > ~/.ssh/cc_admin-cert.pub.new && mv ~/.ssh/cc_admin-cert.pub.new ~/.ssh/cc_admin-cert.pub
+ssh-keygen -L -f ~/.ssh/cc_admin-cert.pub     # Signing CA = SSH user CA fingerprint (CA VM console)
+# 2. The host CA: from now on the server is verified by its certificate, not by trust on first use
+scp -i ~/.ssh/cc_admin -o CertificateFile=~/.ssh/cc_admin-cert.pub -o HostKeyAlias=ssh.cc.local -o UserKnownHostsFile=~/.ssh/cc_known_hosts \
+    admin@<firewall-wan-ip>:/etc/ssh/cc/host_ca.pub ~/.ssh/cc_ssh_host_ca.pub
+ssh-keygen -lf ~/.ssh/cc_ssh_host_ca.pub      # must be the SSH host CA fingerprint (CA VM console)
+echo "@cert-authority ssh.cc.local $(cat ~/.ssh/cc_ssh_host_ca.pub)" > ~/.ssh/cc_known_hosts
+```
+
+`~/.ssh/config`:
+
+```
+Host cc-internal
+    HostName <firewall-wan-ip>
+    User admin
+    IdentityFile ~/.ssh/cc_admin
+    CertificateFile ~/.ssh/cc_admin-cert.pub
+    IdentitiesOnly yes
+    HostKeyAlias ssh.cc.local
+    UserKnownHostsFile ~/.ssh/cc_known_hosts
+    StrictHostKeyChecking yes
+Host cc-ca cc-dmz cc-fw
+    User cc
+    IdentityFile ~/.ssh/cc_admin
+    IdentitiesOnly yes
+    ProxyJump cc-internal
+Host cc-ca
+    HostName 10.10.0.10
+Host cc-dmz
+    HostName 10.20.0.10
+Host cc-fw
+    HostName 10.30.0.1
+```
+
+```bash
+ssh cc-internal                                   # Internal VM (certificate, host certificate checked)
+ssh cc-ca                                         # CA VM through the Internal VM (PermitOpen 10.10.0.10:22)
+ssh -N -L 8443:10.10.0.10:8443 cc-internal        # EJBCA admin UI: https://localhost:8443/ejbca/adminweb/
+SSH_HOST=<firewall-wan-ip> KEY=~/.ssh/cc_admin HOST_CA=~/.ssh/cc_ssh_host_ca.pub \
+  ~/CC_Project/infra/internal-vm/test-ssh.sh     # SSH tests (~1 min)
+```
+
+Then, on the Internal VM console: `sudo ./ssh-ca.sh bootstrap off` (only
+certificates log in; it also expires by itself 24 h after `provision.sh` / `on`;
+`on` again to fetch a renewed certificate). While it is on, always give the
+certificate (`CertificateFile`, as in the config above): with only `-i` the client
+offers the plain key first and gets the certificate printed instead of a session.
+
+**Web**:
+
+```bash
 echo '<firewall-wan-ip>  www.cc.local' | sudo tee -a /etc/hosts
-scp -i ~/.ssh/cc_admin admin@<firewall-wan-ip>:/tmp/cc-chain.pem .   # CC Issuing CA + CC Root CA (step 7)
+scp cc-internal:/tmp/cc-chain.pem .                              # CC Issuing CA + CC Root CA (step 7)
 awk '/BEGIN/{n++} n==2' cc-chain.pem > cc-root-ca.pem
 openssl x509 -in cc-root-ca.pem -noout -fingerprint -sha256        # must be the value read on the CA VM console
 curl --cacert cc-root-ca.pem https://www.cc.local/login            # TLS 1.3, login page
 curl -I http://www.cc.local/                                       # 301 -> https
-ssh -i ~/.ssh/cc_admin admin@<firewall-wan-ip>           # -> Internal VM (DNAT 22)
-ssh -i ~/.ssh/cc_admin -J admin@<firewall-wan-ip> cc@10.10.0.10   # -> CA VM (after step 4: PermitOpen)
 nmap -Pn -p 1-1024 <firewall-wan-ip>                     # only 22, 80 and 443 open
 WEB=<firewall-wan-ip> CA=cc-root-ca.pem EDITOR='alice:<pw>:<totp secret>' READER='bob:<pw>:<totp secret>' \
   ~/CC_Project/infra/dmz-vm/scripts/test-web.sh       # needs openssl 3.5 (brew install openssl@3) for the ML-KEM check

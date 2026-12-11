@@ -1,0 +1,30 @@
+# PAM configuration of sshd on the Internal VM (/etc/pam.d/sshd, root 0644),
+# covered by the integrity manifest "ssh". Debian's file plus the session limit.
+# Authentication is publickey only (sshd_config): the auth stack is not used for
+# logins, it stays as in Debian.
+
+@include common-auth
+
+account    required     pam_nologin.so
+# At most 5 simultaneous SSH sessions on the VM (all users): the 6th login fails
+# here, before any session exists, so sshd closes its connection.
+account    required     pam_exec.so quiet /usr/local/sbin/cc-ssh-maxsessions 5
+@include common-account
+
+session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_selinux.so close
+session    required     pam_loginuid.so
+session    optional     pam_keyinit.so force revoke
+# pam_systemd (in common-session) registers the session in systemd-logind,
+# which is what cc-ssh-maxsessions counts.
+@include common-session
+# Second check, once the session is registered: catches two logins that passed the
+# account check at the same moment (sshd then refuses shell and forwarding).
+session    required     pam_exec.so quiet /usr/local/sbin/cc-ssh-maxsessions 5
+session    optional     pam_motd.so  motd=/run/motd.dynamic
+session    optional     pam_motd.so noupdate
+session    required     pam_limits.so
+session    required     pam_env.so
+session    required     pam_env.so envfile=/etc/default/locale
+session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_selinux.so open
+
+@include common-password

@@ -5,7 +5,8 @@
 #   sudo ./provision.sh                 first installation (safe to run again)
 #   sudo ./provision.sh config          re-install the configuration + manifests and
 #                                       restart the services (after an intended change)
-#   sudo ADMIN_PUBKEY=/path/admin.pub ./provision.sh   also install the admin's public key
+#   sudo ADMIN_PUBKEY=/path/admin.pub ./provision.sh   also register the admin's Ed25519
+#                                       public key (certified later by ./ssh-ca.sh request)
 #
 # Run it from the VM console: it replaces sshd_config and the host firewall.
 set -euo pipefail
@@ -30,7 +31,9 @@ install_config() {
   "$HERE/tls.sh" init
   systemctl restart postgresql@17-main
 
-  info "OpenSSH configuration"
+  info "OpenSSH configuration (certificates only, 5 sessions, PermitOpen)"
+  # /etc/ssh/cc: trusted CA, principals, KRL (ssh-ca.sh), needed by sshd_config.
+  "$HERE/ssh-ca.sh" init
   sh "$COMMON/vm-install.sh" ssh "$HERE/services/ssh" ssh.service
   sshd -t
   systemctl restart ssh
@@ -45,7 +48,8 @@ fi
 info "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends postgresql-17 openssh-server nftables openssl
+# libpam-systemd: SSH sessions registered in systemd-logind (counted by cc-ssh-maxsessions)
+apt-get install -y -q --no-install-recommends postgresql-17 openssh-server libpam-systemd nftables openssl
 
 # --- Names ------------------------------------------------------------------
 grep -q 'pki.cc.local' /etc/hosts || echo '10.10.0.10  pki.cc.local' >> /etc/hosts
@@ -69,13 +73,15 @@ if ! id admin >/dev/null 2>&1; then
 fi
 # The administrator is not in the postgres group: the database files
 # (/var/lib/postgresql, 0700 postgres) are not readable from an SSH session.
-if [ -n "${ADMIN_PUBKEY:-}" ]; then
-  install -d -m 0700 -o admin -g admin ~admin/.ssh
-  install -m 0600 -o admin -g admin "$ADMIN_PUBKEY" ~admin/.ssh/authorized_keys
-fi
+# Keys in ~/.ssh are not used (AuthorizedKeysFile is root-owned, /etc/ssh/cc).
+rm -f ~admin/.ssh/authorized_keys
 
 # --- Configuration + integrity ---------------------------------------------
 install_config
+if [ -n "${ADMIN_PUBKEY:-}" ]; then
+  info "administrator key (certified by the SSH CA with ./ssh-ca.sh request)"
+  "$HERE/ssh-ca.sh" admin-key "$ADMIN_PUBKEY"
+fi
 
 # --- ORG-DB: database, roles and table --------------------------------------
 info "ORG-DB: database org, roles app_rw / app_ro"
@@ -89,5 +95,9 @@ grep -q "^listen_addresses = '10.30.0.10'" /etc/cc/tls/db/network.conf \
   || echo "NEXT: ORG-DB listens only on the Unix socket (no TCP) until it has a CC certificate. Once the CA VM is ready:
       sudo ./tls.sh pin <SHA-256 of the CC Root CA, read on the CA VM console>
       sudo ./tls.sh request"
+[ -s /etc/ssh/cc/user_ca.pub ] \
+  || echo "NEXT: SSH accepts only certificates of the CC SSH CA. Once 'make ssh-ca' ran on the CA VM:
+      sudo ./ssh-ca.sh pin SHA256:<SSH user CA fingerprint, read on the CA VM console>
+      sudo ./ssh-ca.sh request"
 echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to dmz-vm/secrets/ on the DMZ VM (the app's Docker secrets)."
 ip -4 -brief addr | grep -q '10.30.0.10/24' || echo "WARNING: 10.30.0.10/24 is not configured (gateway 10.30.0.1, the Firewall VM)"

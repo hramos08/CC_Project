@@ -14,12 +14,12 @@ echo "== Services"
 for u in postgresql@17-main ssh nftables; do
   systemctl is-active -q "$u" && ok "$u is active" || ko "$u is $(systemctl is-active "$u")"
 done
-for s in db db-tls ssh host; do
+for s in db db-tls ssh ssh-ca host; do
   systemctl is-active -q "cc-integrity@$s.timer" && ok "integrity timer of $s is active" || ko "integrity timer of $s is not active"
 done
 
 echo "== Configuration integrity (HMAC-SHA3-256)"
-for s in db db-tls ssh host; do
+for s in db db-tls ssh ssh-ca host; do
   out=$(verify "$s"); [[ $out == "INTEGRITY OK"* ]] && ok "$s: $out" || ko "$s: $out"
 done
 conf=/etc/postgresql/17/main/pg_hba.conf
@@ -115,6 +115,42 @@ kex=$(ssh -vv -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile
           admin@10.30.0.10 true 2>&1 | grep -m1 'kex: algorithm:' | awk '{print $NF}' | tr -d '\r')
 [ "$kex" = mlkem768x25519-sha256 ] && ok "key exchange negotiated: $kex" || ko "key exchange negotiated: ${kex:-none}"
 pgrep -x sshd >/dev/null && ! [ -f /.dockerenv ] && ok "sshd runs natively on the VM (no container)" || ko "sshd not running natively"
+
+echo "== SSH: certificates, sessions, forwarding (step 4)"
+T=$(sshd -T 2>/dev/null)
+want=("usepam yes" "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no"
+      "authenticationmethods publickey" "trustedusercakeys /etc/ssh/cc/user_ca.pub"
+      "authorizedprincipalsfile /etc/ssh/cc/principals/%u" "revokedkeys /etc/ssh/cc/revoked.krl"
+      "authorizedkeysfile /etc/ssh/cc/authorized_keys/%u" "maxsessions 1" "maxstartups 10:30:60"
+      "allowtcpforwarding local" "permitopen 10.10.0.10:8443 10.10.0.10:22 10.20.0.10:22 10.30.0.1:22"
+      "permitlisten none" "allowagentforwarding no" "x11forwarding no" "permittunnel no")
+missing=(); for w in "${want[@]}"; do grep -qxF "$w" <<<"$T" || missing+=("$w"); done
+[ ${#missing[@]} -eq 0 ] && ok "sshd -T: certificates only, MaxSessions 1, MaxStartups, PermitOpen (${#want[@]} settings)" \
+  || ko "sshd -T differs: ${missing[*]}"
+st=$(./ssh-ca.sh status 2>&1)
+pin=$(cat /etc/cc/ssh-user-ca.sha256 2>/dev/null)
+[ -n "$pin" ] && [ "$(ssh-keygen -l -E sha256 -f /etc/ssh/cc/user_ca.pub 2>/dev/null | awk '{print $2}')" = "$pin" ] \
+  && ok "trusted SSH user CA = pinned fingerprint ($pin)" || ko "SSH user CA not pinned / not installed: sudo ./ssh-ca.sh pin + request"
+[ "$(grep -c -- '-> valid' <<<"$st")" = 2 ] && ok "host certificate and admin certificate valid, not revoked" || ko "certificates: $(grep -- '->' <<<"$st" | tr '\n' ' ')"
+grep -q '^bootstrap: off' <<<"$st" && ok "bootstrap off: only certificates log in" \
+  || echo "  INFO  bootstrap on: the plain admin key can only print its certificate (sudo ./ssh-ca.sh bootstrap off)"
+[ "$(stat -c '%U %a' /etc/ssh/cc/authorized_keys/admin 2>/dev/null)" = "root 644" ] && ! [ -s ~admin/.ssh/authorized_keys ] \
+  && ok "authorized keys root-owned (admin cannot add keys)" || ko "authorized keys: $(stat -c '%U %a' /etc/ssh/cc/authorized_keys/admin 2>&1)"
+tmp=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$tmp/ca" -C forged-ca; ssh-keygen -q -t ed25519 -N '' -f "$tmp/k"
+ssh-keygen -q -s "$tmp/ca" -I forged -n admin -V -5m:+1h "$tmp/k.pub"
+out=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes \
+          -i "$tmp/k" -o CertificateFile="$tmp/k-cert.pub" admin@10.30.0.10 true 2>&1)
+[[ $out == *"Permission denied"* ]] && ok "certificate (principal admin) from a CA that is not pinned: refused" || ko "forged CA: $out"
+grep -q '^account *required *pam_exec.so quiet /usr/local/sbin/cc-ssh-maxsessions 5' /etc/pam.d/sshd \
+  && ok "PAM account phase: cc-ssh-maxsessions 5" || ko "session limit missing in /etc/pam.d/sshd"
+n=$(loginctl list-sessions --no-legend | while read -r id _; do loginctl show-session "$id" -p Service -p Class -p State; done | paste - - - | grep -c 'Service=sshd.*Class=user.*State=active' || true)
+PAM_TYPE=account PAM_USER=test PAM_RHOST=test.sh /usr/local/sbin/cc-ssh-maxsessions "$n"; r1=$?
+PAM_TYPE=account PAM_USER=test PAM_RHOST=test.sh /usr/local/sbin/cc-ssh-maxsessions "$((n + 1))"; r2=$?
+[ "$r1" = 1 ] && [ "$r2" = 0 ] && ok "counter: $n open SSH session(s) -> a login is refused at limit $n, allowed at $((n + 1))" || ko "counter: $r1/$r2"
+f=/etc/ssh/cc/user_ca.pub; cp "$f" "$tmp/ca.bak"; cat "$tmp/ca.pub" >> "$f"
+out=$(verify ssh-ca); [[ $out == *"INTEGRITY FAIL $f"* ]] && ok "rogue CA added to user_ca.pub: detected" || ko "rogue CA not detected: $out"
+cp "$tmp/ca.bak" "$f"; rm -rf "$tmp"
 
 echo "== Host firewall"
 hc=$(nft list chain inet cc_host input 2>/dev/null)   # once: "nft | grep -q" fails with pipefail (SIGPIPE)

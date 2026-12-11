@@ -1,32 +1,81 @@
-# OpenSSH on the Internal VM (10.30.0.10), native (not in a container). Base configuration.
-# Installed by vm-install.sh as /etc/ssh/sshd_config (root 0644).
-# Step 4 adds: TrustedUserCAKeys + AuthorizedPrincipalsFile, UsePAM + pam_limits
-# (maxsyslogins 5), AllowTcpForwarding local + PermitOpen 10.10.0.10:8443
-# (EJBCA admin UI) 10.10.0.10:22 (CA VM administration), MaxStartups.
+# OpenSSH on the Internal VM (10.30.0.10), native (not in a container).
+# Installed by vm-install.sh as /etc/ssh/sshd_config (root 0644), covered by the
+# integrity manifest "ssh" (sshd refuses to start on a mismatch). The files under
+# /etc/ssh/cc/ (trusted CA, principals, KRL, host certificate) are written only by
+# ./ssh-ca.sh and covered by the manifest "ssh-ca".
 ListenAddress 10.30.0.10
 Port 22
-HostKey /etc/ssh/ssh_host_ed25519_key
 
+# --- Host identity: Ed25519 key + certificate of the CC SSH host CA -------------
+# Clients that trust the host CA (@cert-authority in known_hosts) verify the server
+# without trust on first use. Missing until `ssh-ca.sh request` (only a warning).
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+
+# --- Authentication: OpenSSH certificates only ----------------------------------
 PermitRootLogin no
-PubkeyAuthentication yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-UsePAM no
+PermitEmptyPasswords no
 AuthenticationMethods publickey
 AllowUsers admin
+# A user certificate is accepted only if it is signed by the pinned CC SSH user CA,
+# not revoked (KRL), valid now, and one of its principals is listed for the account.
+TrustedUserCAKeys /etc/ssh/cc/user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/cc/principals/%u
+RevokedKeys /etc/ssh/cc/revoked.krl
+# Plain keys: only the root-owned file written by ssh-ca.sh (users cannot add
+# keys). It holds at most a "bootstrap" entry, restricted to printing the user's
+# own certificate (no shell, no forwarding): see ssh-ca.sh.
+AuthorizedKeysFile /etc/ssh/cc/authorized_keys/%u
+PubkeyAcceptedAlgorithms ssh-ed25519-cert-v01@openssh.com,ssh-ed25519
+CASignatureAlgorithms ssh-ed25519
+HostKeyAlgorithms ssh-ed25519-cert-v01@openssh.com,ssh-ed25519
 
+# --- Cryptography -----------------------------------------------------------
 KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256
 Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
 MACs hmac-sha2-512-etm@openssh.com
-HostKeyAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com
-PubkeyAcceptedAlgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com
+RekeyLimit 1G 1h
 
+# --- Simultaneous sessions --------------------------------------------------
+# At most 5 SSH connections at the same time on this VM, all users together:
+# /usr/local/sbin/cc-ssh-maxsessions in the PAM account phase (/etc/pam.d/sshd)
+# refuses the 6th login, so its connection is closed. UsePAM only for that and the
+# session setup: passwords and keyboard-interactive stay off.
+UsePAM yes
+# One session (shell / command / sftp) per connection, so every session is a
+# counted login (no multiplexing several shells in one connection).
+MaxSessions 1
+# Unauthenticated connections: from 10 on, drop 30% (rising to 100% at 60).
+MaxStartups 10:30:60
+PerSourceMaxStartups 3
 LoginGraceTime 30
 MaxAuthTries 3
-MaxSessions 5
-X11Forwarding no
+# Brute force (built into OpenSSH 10, explicit here): every failed authentication
+# of a source address adds 5 s of penalty, no authentication at all 1 s; from 15 s
+# accumulated the address cannot connect until the penalty expires (max 600 s).
+# Fail2ban on the Firewall VM adds a longer ban on top (3 failures).
+PerSourcePenalties authfail:5 noauth:1 grace-exceeded:10 crash:90 max:600 min:15
+# Dead connections free their slot after ~10 min.
+ClientAliveInterval 300
+ClientAliveCountMax 2
+
+# --- Forwarding: only what the administration needs -------------------------
+# Local forwarding (ssh -L / ssh -J) only to: EJBCA admin UI and SSH of the CA VM,
+# SSH of the DMZ VM, SSH of the Firewall VM. Never to ORG-DB or anywhere else.
+AllowTcpForwarding local
+PermitOpen 10.10.0.10:8443 10.10.0.10:22 10.20.0.10:22 10.30.0.1:22
+PermitListen none
+GatewayPorts no
+AllowStreamLocalForwarding no
 AllowAgentForwarding no
-AllowTcpForwarding no
+X11Forwarding no
 PermitTunnel no
+PermitUserEnvironment no
+PermitUserRC no
+
+# VERBOSE logs the key / certificate (ID, serial, CA) of every login: audit trail
+# and input of Fail2ban.
 LogLevel VERBOSE
 Subsystem sftp internal-sftp

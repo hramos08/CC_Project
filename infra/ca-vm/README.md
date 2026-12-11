@@ -7,6 +7,7 @@ Debian trixie VM with the whole PKI:
 | EJBCA CE 9.6.3 (CC Root CA offline + CC Issuing CA) | container, `network_mode: host` | 10.10.0.10:8080 (OCSP/CRL), :8443 (admin) | 8080 only from nginx 10.20.0.10; 8443 only from the SSH server 10.30.0.10 |
 | EJBCA-DB, PostgreSQL 17 | native | 127.0.0.1:5432 | only EJBCA (loopback) |
 | SSH (VM administration) | native | :22 | only from 10.30.0.10 (`ssh -J`) |
+| SSH CA (OpenSSH certificates) | `pki/ssh-ca.sh`, keys in `secrets/ssh-ca/` (root 0600) | – (files) | signs on this console only |
 
 EJBCA and its database share the VM and its address. Network: static
 `10.10.0.10/24`, gateway `10.10.0.1` (Firewall VM).
@@ -17,6 +18,8 @@ EJBCA and its database share the VM and its address. Network: static
 sudo ./provision.sh        # packages, secrets, EJBCA-DB, host firewall, manifests, EJBCA
 sudo make pki-setup        # Root CA + Issuing CA in EJBCA, profiles, admin certificate
 sudo make pki-test         # PKI tests (evidence for the report)
+sudo make ssh-ca           # SSH CA (user CA + host CA), prints the fingerprints to pin
+sudo make ssh-list         # SSH certificates issued; ssh-sign-user / ssh-sign-host / ssh-revoke
 sudo make verify           # every integrity check now
 sudo make help             # all targets
 ```

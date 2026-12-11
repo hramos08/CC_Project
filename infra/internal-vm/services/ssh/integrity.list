@@ -1,2 +1,4 @@
 # <file relative to this folder>   <path on the Internal VM>   [mode]
 config/sshd_config                 /etc/ssh/sshd_config
+config/pam-sshd                    /etc/pam.d/sshd
+config/cc-ssh-maxsessions          /usr/local/sbin/cc-ssh-maxsessions   0755

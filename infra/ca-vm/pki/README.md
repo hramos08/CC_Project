@@ -73,8 +73,30 @@ Profiles (created by `images/ejbca/tools/ProfileGen.java`, which uses EJBCA's ow
 Administration: the admin UI listens on 8443 of the CA VM and requires the
 SuperAdmin client certificate (ManagementCA); without it the page shows
 "Authorization Denied". It is reached only through the SSH tunnel from the
-Internal VM (step 4, `PermitOpen 10.10.0.10:8443`). The ManagementCA token PIN is
+Internal VM (`PermitOpen 10.10.0.10:8443`: `ssh -N -L 8443:10.10.0.10:8443 cc-internal`). The ManagementCA token PIN is
 changed from the container's default `foo123`.
+
+## SSH CA (OpenSSH certificates)
+
+OpenSSH does not use X.509, so the SSH certificates come from a separate CA, as
+planned in Assignment #1, kept on this VM with the same protections:
+
+| Item | Value |
+|---|---|
+| Keys | two Ed25519 CAs: **user CA** (logins) and **host CA** (server identity), so a leaked host CA cannot sign logins; `secrets/ssh-ca/` root 0700, keys 0600 |
+| Public files | `pki/trust/ssh_user_ca.pub`, `ssh_host_ca.pub`, `ssh_revoked.krl` |
+| User certificate | `make ssh-sign-user KEY=<file.pub> ID=<name> [PRINCIPALS=admin] [VALIDITY=-5m:+30d]`: Ed25519 keys only, extensions `permit-pty` + `permit-port-forwarding` only, increasing serial |
+| Host certificate | `make ssh-sign-host KEY=<file.pub> ID=<name> NAMES=ssh.cc.local,10.30.0.10` (1 year) |
+| Revocation | `make ssh-revoke SERIAL=<n>`: new KRL (one section per CA); the Internal VM installs it with `./ssh-ca.sh krl` |
+| Records | `pki/state/ssh-ca.index` (serial, type, ID, principals, validity, key, status), `ssh-ca.serial` |
+| Integrity | keys, index, serial and KRL sealed with HMAC-SHA3-256 (`/etc/cc/integrity/ssh-ca.*`, checked every 60 s); `ssh-ca.sh` refuses to sign if they were changed by hand (e.g. a revoked serial set back to valid) |
+
+The fingerprints printed by `make ssh-ca` are the trust anchors: the user CA one
+is typed on the Internal VM console (`./ssh-ca.sh pin`), the host CA one is
+compared on the administrator's computer before trusting it.
+
+Limitation: a KRL is not signed (OpenSSH has no signed KRLs), so it is copied
+over SSH by the administrator and protected by the integrity manifest once installed.
 
 ## Changes from the Assignment #1 plan (to justify in the report)
 
