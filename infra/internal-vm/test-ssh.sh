@@ -121,7 +121,8 @@ done
 sleep 2
 alive=0; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && alive=$((alive + 1)); done
 [ "$alive" = 5 ] && ok "5 simultaneous connections open (ssh -N)" || ko "only $alive of 5 connections stayed open"
-r=$(cert admin@"$H" 'echo in' 2>&1); [[ $r != *in* ]] && ok "6th login refused: $(tail -1 <<<"$r")" || ko "6th login allowed"; pause
+# Exact match: the refusal message itself contains "in" ("admin@...", "Connection closed by ... login").
+r=$(cert admin@"$H" 'echo in' 2>&1); [ "$r" != in ] && ok "6th login refused: $(tail -1 <<<"$r")" || ko "6th login allowed"; pause
 r=$(cert -W 10.10.0.10:8443 admin@"$H" </dev/null 2>&1 | head -c 200); [[ $r == *denied* || $r == *closed* || -z $r ]] && ok "6th connection cannot forward either" || ko "6th -W: $r"; pause
 kill "${pids[@]}" 2>/dev/null; wait "${pids[@]}" 2>/dev/null; sleep 2
 r=$(cert admin@"$H" 'echo in' 2>&1); [ "$r" = in ] && ok "after closing them: login works again" || ko "after close: $r"
