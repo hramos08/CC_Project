@@ -21,6 +21,7 @@ sudo make restart SVC=app
 # certificate of www.cc.local (section "Certificates"), then the users:
 sudo docker compose exec app node cli.js add-user alice editor
 sudo make test                 # tests on the VM (evidence for the report)
+sudo make perf LOGIN_USER=alice  # performance and cost of the security measures (section "Performance")
 sudo make help                 # all targets
 ```
 
@@ -56,6 +57,58 @@ headers, 2FA login, roles, CSRF, WAF, rate limit; usage in its header).
 - **App → ORG-DB**: TLS 1.3, `verify-full` against the CC chain
   (`db.cc.local`) and the **CRLs** of both CAs; a revoked ORG-DB certificate
   makes the app refuse the connection (503).
+
+## Performance
+
+`scripts/perf-web.sh` (`sudo make perf`) measures the web service with and
+without its security layers, on the VM (loopback: only the server's cost, no
+network) or from a client (`WEB=... CA=...`, the end-to-end path). Requests are
+paced under the nginx rate limits (they are a security measure, tested by the
+attacks); every sample goes to a CSV in `/tmp/cc-perf-*`.
+
+| Scenario | What changes |
+|---|---|
+| A | app alone, HTTP on 127.0.0.1:3000: no TLS, nginx or WAF (baseline) |
+| B / C / D | nginx, new TLS 1.3 connection per request, key exchange X25519MLKEM768 / X25519 / secp384r1 |
+| E | nginx, one keep-alive TLS connection for every request (what a browser does) |
+| F | login POST with a wrong password: Argon2id (64 MiB, t=3, p=4), unknown user vs existing user |
+| G | CPU and memory of nginx and the app: idle, 4 clients making TLS handshakes, after logins |
+
+Results in the lab (containers on an Apple M-series Mac, N=30, loopback; run
+it again on the VMs for the report, the absolute values depend on the CPU):
+
+| Measure | Result |
+|---|---|
+| A: app alone (HTTP) | 0.2 ms per request |
+| B: TLS 1.3 + X25519MLKEM768 + nginx + ModSecurity, new connection | 7.3 ms total, of which 5.3 ms TCP + TLS handshake |
+| C: the same with X25519 | 7.2 ms (handshake 5.0 ms) |
+| D: the same with secp384r1 | 8.9 ms (handshake 6.7 ms) |
+| E: keep-alive, after the first request | 0.9 ms per request |
+| F: login (Argon2id) | 32 ms vs 7-9 ms for the GET of the form; existing and unknown user 0.7 ms apart |
+| G: CPU | idle ~0%; ~3850 full TLS 1.3 handshakes/s used 1.15 cores of nginx |
+| G: memory | nginx 98 MiB (ModSecurity + OWASP CRS loaded), app 24 MiB idle, **218 MiB peak** after parallel logins |
+
+Conclusions on the impact of the security measures:
+
+- **TLS** is the largest cost, and it is paid **per connection**: the handshake
+  (ECDSA P-384 certificate signature + key exchange) is ~5 ms of the ~7 ms of a
+  new connection. With keep-alive and HTTP/2, which browsers use, a request costs
+  0.9 ms instead of 0.2 ms without TLS/nginx/WAF: ~0.7 ms for TLS records, the
+  proxy and ModSecurity (OWASP CRS) together.
+- **Post-quantum key exchange costs nothing measurable**: X25519MLKEM768 and
+  X25519 are within the noise of each other (5.3 vs 5.0 ms here; 4.2 vs 4.6 ms
+  from a client), and both are faster than secp384r1. The price is a larger
+  ClientHello/ServerHello (~2.3 KB more), not latency.
+- **Argon2id** adds ~25 ms of CPU and **64 MiB of memory per password being
+  checked**: that is the point (it makes offline guessing expensive), but it also
+  makes the login an easy target for a resource-exhaustion DoS. This is why the
+  login has its own rate limit (10/min per client and user) and why Fail2ban
+  bans after 3 failures: they bound the number of hashes an attacker can force.
+- The same work is done for unknown users (0.7 ms apart), so the login time does
+  not reveal which user names exist.
+- Capacity is far above what the scenario needs (thousands of handshakes per
+  second per core), so the security measures do not limit the service; their
+  cost shows only as a few milliseconds per new connection.
 
 ## Certificates
 

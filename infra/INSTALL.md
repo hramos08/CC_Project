@@ -335,6 +335,9 @@ curl -I http://www.cc.local/                                       # 301 -> http
 nmap -Pn -p 1-1024 <firewall-wan-ip>                     # only 22, 80 and 443 open
 WEB=<firewall-wan-ip> CA=cc-root-ca.pem EDITOR='alice:<pw>:<totp secret>' READER='bob:<pw>:<totp secret>' \
   ~/CC_Project/infra/dmz-vm/scripts/test-web.sh       # needs openssl 3.5 (brew install openssl@3) for the ML-KEM check
+WEB=<firewall-wan-ip> CA=cc-root-ca.pem \
+  ~/CC_Project/infra/dmz-vm/scripts/perf-web.sh       # performance end to end (dmz-vm/README.md, "Performance");
+                                                      # needs curl with OpenSSL 3.5 (brew install curl) for --curves
 ```
 
 In a browser: trust `cc-root-ca.pem` (macOS: Keychain Access → System → import,

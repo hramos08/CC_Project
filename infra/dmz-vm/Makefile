@@ -13,7 +13,7 @@ ALL_SVC := app nginx
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env secrets secrets-force manifests build up down restart \
-        ps logs shell verify test clean
+        ps logs shell verify test perf clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -69,6 +69,9 @@ verify: ## Run the integrity check now in every running container
 
 test: ## Run the Docker host / DMZ tests
 	@scripts/test-base.sh
+
+perf: ## Performance of the web service and cost of the security measures [N=50] [LOGIN_USER=alice]
+	@scripts/perf-web.sh
 
 # --- Cleanup ----------------------------------------------------------------
 
