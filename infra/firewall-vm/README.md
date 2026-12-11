@@ -116,7 +116,7 @@ CA VM        logins, sudo ──────────────────
 | Property | How |
 |---|---|
 | Confidentiality, integrity | TLS 1.3 only, AES-256-GCM / ChaCha20-Poly1305, X25519MLKEM768 (hybrid post-quantum) first |
-| Authentication of the server | certificate `log.cc.local` (TLS server, SAN 10.10.0.1, 10.20.0.1, 10.30.0.1) from the CC Issuing CA; each client checks the chain (CC chain only) and the name |
+| Authentication of the server | certificate `log.cc.local` (TLS server, SAN `DNS:log.cc.local`; the clients connect to that name, mapped in `/etc/hosts` to the firewall address of their zone) from the CC Issuing CA; each client checks the chain (CC chain only) and the name |
 | Authentication of the clients | certificates `dmz.cc.local`, `internal.cc.local`, `ca.cc.local` (TLS client); the server accepts only those names (`permittedPeer`) with a CC chain |
 | Trust anchor | CC Root CA, its SHA-256 **pinned** on each VM (`log-tls.sh pin`), typed from the CA VM console |
 | Which VM wrote a line | the file is named after the TCP peer address (`fromhost-ip`), not after the HOSTNAME the sender writes; nftables accepts 6514 only from the three VMs, on their own interface, with anti-spoofing |

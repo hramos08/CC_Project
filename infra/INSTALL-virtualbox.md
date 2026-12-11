@@ -267,7 +267,7 @@ scp cc@10.30.0.1:/etc/cc/log-tls/request.csr /tmp/log-server.csr
 scp cc@10.20.0.10:/etc/cc/log-tls/request.csr /tmp/log-dmz.csr
 scp /tmp/log-server.csr /tmp/log-dmz.csr cc@10.10.0.10:/tmp/
 ssh -t cc@10.10.0.10 'cd CC_Project/infra/ca-vm &&
-  sudo make pki-issue NAME=log-server TYPE=server CSR=/tmp/log-server.csr CN=log.cc.local SAN="dns:log.cc.local ip:10.10.0.1 ip:10.20.0.1 ip:10.30.0.1" &&
+  sudo make pki-issue NAME=log-server TYPE=server CSR=/tmp/log-server.csr CN=log.cc.local SAN="dns:log.cc.local" &&
   sudo make pki-issue NAME=log-dmz TYPE=client CSR=/tmp/log-dmz.csr CN=dmz.cc.local SAN="dns:dmz.cc.local ip:10.20.0.10"'
 I=CC_Project/infra/ca-vm/pki/issued
 scp cc@10.10.0.10:$I/log-server/cert.pem /tmp/log-server-cert.pem; scp cc@10.10.0.10:$I/log-server/ca.pem /tmp/log-ca.pem

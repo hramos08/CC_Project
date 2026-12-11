@@ -2,7 +2,9 @@
 # TLS certificates of the log channel (rsyslog, RELP over TLS 1.3, TCP/6514), issued by the
 # CC Issuing CA (EJBCA on the CA VM). The same script on the four VMs, as root:
 #
-#   Firewall VM  server  log.cc.local       (10.10.0.1, 10.20.0.1, 10.30.0.1)
+#   Firewall VM  server  log.cc.local       (name only: the clients connect to log.cc.local
+#                                           and check the name, tls.authMode="name"; the
+#                                           CC-Services profile allows one IP in the SAN)
 #   DMZ VM       client  dmz.cc.local       (10.20.0.10)
 #   Internal VM  client  internal.cc.local  (10.30.0.10)
 #   CA VM        client  ca.cc.local        (10.10.0.10)
@@ -67,7 +69,7 @@ if [ -z "$role" ]; then
   fi
 fi
 case $role in
-  server)   CN=log.cc.local      TYPE=server PURPOSE=sslserver NAME=log-server IPS="10.10.0.1 10.20.0.1 10.30.0.1" ;;
+  server)   CN=log.cc.local      TYPE=server PURPOSE=sslserver NAME=log-server IPS= ;;
   dmz)      CN=dmz.cc.local      TYPE=client PURPOSE=sslclient NAME=log-dmz      IPS=10.20.0.10 ;;
   internal) CN=internal.cc.local TYPE=client PURPOSE=sslclient NAME=log-internal IPS=10.30.0.10 ;;
   ca)       CN=ca.cc.local       TYPE=client PURPOSE=sslclient NAME=log-ca       IPS=10.10.0.10 ;;
