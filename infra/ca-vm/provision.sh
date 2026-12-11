@@ -23,6 +23,14 @@ install_config() {
   info "EJBCA-DB configuration"
   sh "$COMMON/vm-install.sh" ejbca-db "$HERE/services/ejbca-db" postgresql@17-main.service
   systemctl restart postgresql@17-main
+
+  info "rsyslog: security logs to the Firewall VM (RELP over TLS 1.3)"
+  # Certificate of the log channel: ../common/logging/log-tls.sh (pin + request).
+  # Until then the messages wait in the disk queue of the forwarding action.
+  "$HERE/../common/logging/log-tls.sh" init
+  sh "$COMMON/vm-install.sh" rsyslog "$HERE/services/rsyslog" rsyslog.service
+  rsyslogd -N1 >/dev/null
+  systemctl restart rsyslog
 }
 
 if [ "${1:-}" = config ]; then
@@ -33,11 +41,12 @@ fi
 info "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends postgresql-17 nftables openssl curl bc make \
+apt-get install -y -q --no-install-recommends postgresql-17 nftables openssl curl bc make rsyslog rsyslog-relp \
   docker.io docker-compose docker-buildx
 systemctl enable --now docker >/dev/null
 
 grep -q 'pki.cc.local' /etc/hosts || echo '10.10.0.10  pki.cc.local' >> /etc/hosts
+grep -q 'log.cc.local' /etc/hosts || echo '10.10.0.1   log.cc.local' >> /etc/hosts   # Firewall VM (log server)
 
 info "secrets"
 scripts/gen-secrets.sh

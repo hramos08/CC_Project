@@ -1,0 +1,2 @@
+# <file relative to this folder>   <path on the VM>                          <mode>
+config/10-cc-log-forward.conf      /etc/rsyslog.d/10-cc-log-forward.conf     0644

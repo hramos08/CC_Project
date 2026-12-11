@@ -37,6 +37,14 @@ install_config() {
   sh "$COMMON/vm-install.sh" ssh "$HERE/services/ssh" ssh.service
   sshd -t
   systemctl restart ssh
+
+  info "rsyslog: security logs to the Firewall VM (RELP over TLS 1.3)"
+  # Certificate of the log channel: ../common/logging/log-tls.sh (pin + request).
+  # Until then the messages wait in the disk queue of the forwarding action.
+  "$HERE/../common/logging/log-tls.sh" init
+  sh "$COMMON/vm-install.sh" rsyslog "$HERE/services/rsyslog" rsyslog.service
+  rsyslogd -N1 >/dev/null
+  systemctl restart rsyslog
 }
 
 if [ "${1:-}" = config ]; then
@@ -49,11 +57,14 @@ info "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 # libpam-systemd: SSH sessions registered in systemd-logind (counted by cc-ssh-maxsessions)
-apt-get install -y -q --no-install-recommends postgresql-17 openssh-server libpam-systemd nftables openssl
+# rsyslog-relp: forwarding of the logs to the Firewall VM (Fail2ban)
+apt-get install -y -q --no-install-recommends postgresql-17 openssh-server libpam-systemd nftables openssl \
+  rsyslog rsyslog-relp
 
 # --- Names ------------------------------------------------------------------
 grep -q 'pki.cc.local' /etc/hosts || echo '10.10.0.10  pki.cc.local' >> /etc/hosts
 grep -q 'db.cc.local'  /etc/hosts || echo '10.30.0.10  db.cc.local'  >> /etc/hosts
+grep -q 'log.cc.local' /etc/hosts || echo '10.30.0.1   log.cc.local' >> /etc/hosts   # Firewall VM (log server)
 
 # --- Secrets (root only) ----------------------------------------------------
 install -d -m 0700 "$SECRETS"
@@ -99,5 +110,9 @@ grep -q "^listen_addresses = '10.30.0.10'" /etc/cc/tls/db/network.conf \
   || echo "NEXT: SSH accepts only certificates of the CC SSH CA. Once 'make ssh-ca' ran on the CA VM:
       sudo ./ssh-ca.sh pin SHA256:<SSH user CA fingerprint, read on the CA VM console>
       sudo ./ssh-ca.sh request"
+[ -s /etc/cc/log-tls/cert.pem ] \
+  || echo "NEXT: the logs reach the Firewall VM (Fail2ban) once the log channel has its certificate:
+      sudo ../common/logging/log-tls.sh pin <SHA-256 of the CC Root CA>
+      sudo ../common/logging/log-tls.sh request"
 echo "Copy $SECRETS/db_app_rw_password and db_app_ro_password to dmz-vm/secrets/ on the DMZ VM (the app's Docker secrets)."
 ip -4 -brief addr | grep -q '10.30.0.10/24' || echo "WARNING: 10.30.0.10/24 is not configured (gateway 10.30.0.1, the Firewall VM)"

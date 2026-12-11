@@ -24,7 +24,7 @@
 #   ssh -i ~/.ssh/cc_admin admin@<firewall-wan-ip> > ~/.ssh/cc_admin-cert.pub.new
 # The entry expires after 24 h; `bootstrap off` removes it at once (renewals: on again).
 # While it exists, a client that offers the plain key before the certificate gets
-# the certificate printed instead of a session: use CertificateFile (INSTALL step 8).
+# the certificate printed instead of a session: use CertificateFile (INSTALL step 9).
 #
 # Files (/etc/ssh/cc, root 0755; every file root, read-only for the users):
 #   user_ca.pub          trusted user CA (TrustedUserCAKeys), must match the pin

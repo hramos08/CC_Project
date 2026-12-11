@@ -1,0 +1,13 @@
+# Logs received from the other VMs (rsyslog over TLS), read by Fail2ban.
+/var/log/cc/*/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    sharedscripts
+    postrotate
+        /usr/lib/rsyslog/rsyslog-rotate
+    endscript
+}

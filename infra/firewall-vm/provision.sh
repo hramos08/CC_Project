@@ -1,6 +1,6 @@
 #!/bin/bash
 # Firewall VM: router between the Internet and the three zones, nftables
-# (default deny) + Fail2ban. Debian trixie.
+# (default deny), log server (rsyslog, RELP over TLS 1.3) + Fail2ban. Debian trixie.
 #
 #   sudo ./provision.sh          first installation (safe to run again)
 #   sudo ./provision.sh config   re-install the configuration + manifests and reload
@@ -71,6 +71,21 @@ install_config() {
   systemctl enable cc-firewall.service >/dev/null
   systemctl restart cc-firewall.service
 
+  info "log server (rsyslog, RELP over TLS 1.3 on 6514)"
+  # Certificate of log.cc.local: ../common/logging/log-tls.sh (pin + csr/install).
+  # Without it rsyslog runs, but the RELP listener does not start.
+  "$HERE/../common/logging/log-tls.sh" init
+  sh "$COMMON/vm-install.sh" rsyslog "$HERE/services/rsyslog" rsyslog.service
+  rsyslogd -N1 >/dev/null
+  # The files the jails read must exist before Fail2ban starts (rsyslog creates
+  # them on the first message).
+  local d f
+  for d in 10.10.0.10 10.20.0.10 10.30.0.10; do install -d -m 0750 -o root -g adm /var/log/cc/$d; done
+  for f in 10.30.0.10/sshd-session 10.20.0.10/app 10.20.0.10/nginx; do
+    [ -e /var/log/cc/$f.log ] || install -m 0640 -o root -g adm /dev/null /var/log/cc/$f.log
+  done
+  systemctl restart rsyslog
+
   info "Fail2ban"
   sh "$COMMON/vm-install.sh" fail2ban "$HERE/services/fail2ban" fail2ban.service
   systemctl restart fail2ban
@@ -87,9 +102,12 @@ detect_interfaces >/dev/null
 info "packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q --no-install-recommends nftables fail2ban openssl
+apt-get install -y -q --no-install-recommends nftables fail2ban openssl rsyslog rsyslog-relp
 
 install_config
 
 info "Firewall VM ready"
 nft list table inet cc_fw >/dev/null && echo "nft list ruleset   # to see the rules"
+[ -s /etc/cc/log-tls/cert.pem ] || echo "NEXT: certificate of the log server (INSTALL.md, step 8):
+      sudo ../common/logging/log-tls.sh pin <SHA-256 of the CC Root CA>
+      sudo ../common/logging/log-tls.sh csr   # then sign it on the CA VM, and: log-tls.sh install"

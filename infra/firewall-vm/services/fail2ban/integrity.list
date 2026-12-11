@@ -1,2 +1,7 @@
-# <file relative to this folder>   <path on the Firewall VM>                    <mode>
-config/00-cc-nftables.local        /etc/fail2ban/jail.d/00-cc-nftables.local     0644
+# <file relative to this folder>            <path on the Firewall VM>                          <mode>
+config/00-cc-nftables.local                 /etc/fail2ban/jail.d/00-cc-nftables.local          0644
+config/10-cc-jails.local                    /etc/fail2ban/jail.d/10-cc-jails.local             0644
+config/filter.d/cc-sshd.conf                /etc/fail2ban/filter.d/cc-sshd.conf                0644
+config/filter.d/cc-app-login.conf           /etc/fail2ban/filter.d/cc-app-login.conf           0644
+config/filter.d/cc-nginx-limit.conf         /etc/fail2ban/filter.d/cc-nginx-limit.conf         0644
+config/filter.d/cc-nginx-modsecurity.conf   /etc/fail2ban/filter.d/cc-nginx-modsecurity.conf   0644

@@ -38,7 +38,7 @@ logs: ## Follow the EJBCA logs
 
 verify: ## Run every integrity check now
 	@printf '%-9s ' ejbca; $(COMPOSE) exec -T ejbca sh /opt/integrity/integrity.sh verify 2>&1 | tail -n 1
-	@for s in ejbca-db host ssh-ca; do printf '%-9s ' $$s; sh /opt/integrity/integrity.sh verify /etc/cc/integrity/$$s.MANIFEST /etc/cc/integrity/$$s.key 2>&1 | tail -n 1; done
+	@for s in ejbca-db host ssh-ca rsyslog log-tls; do printf '%-9s ' $$s; sh /opt/integrity/integrity.sh verify /etc/cc/integrity/$$s.MANIFEST /etc/cc/integrity/$$s.key 2>&1 | tail -n 1; done
 
 # --- PKI --------------------------------------------------------------------
 # Example: make pki-issue NAME=nginx TYPE=server CN=www.cc.local SAN="dns:www.cc.local"

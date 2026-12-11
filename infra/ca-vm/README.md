@@ -21,6 +21,9 @@ sudo make pki-test         # PKI tests (evidence for the report)
 sudo make ssh-ca           # SSH CA (user CA + host CA), prints the fingerprints to pin
 sudo make ssh-list         # SSH certificates issued; ssh-sign-user / ssh-sign-host / ssh-revoke
 sudo make verify           # every integrity check now
+sudo ../common/logging/log-tls.sh pin <SHA256>   # log channel to the Firewall VM (INSTALL step 8):
+sudo ../common/logging/log-tls.sh request        # certificate ca.cc.local, signed here; logins and sudo
+sudo ../common/logging/test-logs.sh              # are forwarded with RELP over TLS 1.3
 sudo make help             # all targets
 ```
 
@@ -36,5 +39,6 @@ from Assignment #1.
 | `services/ejbca/` | `pki.conf`, mounted read-only, manifest checked by the container |
 | `services/ejbca-db/` | `postgresql.conf`, `pg_hba.conf` (native, `vm-install.sh`), `setup.sql` |
 | `services/host/` | `nftables.conf` (native, `vm-install.sh`) |
+| `services/rsyslog/` | forwarding of logins and sudo to the Firewall VM (native, `vm-install.sh`) |
 | `pki/` | PKI scripts and tests |
 | `secrets/` | generated, root 0700, never committed |

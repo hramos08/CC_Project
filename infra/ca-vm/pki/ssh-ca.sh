@@ -98,7 +98,7 @@ cmd_init() {
   echo
   echo "SSH user CA (type this on the Internal VM console: sudo ./ssh-ca.sh pin <value>):"
   echo "  $(fp "$USER_CA.pub")"
-  echo "SSH host CA (check it on the administrator's computer, ../INSTALL.md step 8):"
+  echo "SSH host CA (check it on the administrator's computer, ../INSTALL.md step 9):"
   echo "  $(fp "$HOST_CA.pub")"
 }
 

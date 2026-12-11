@@ -40,8 +40,10 @@ headers, 2FA login, roles, CSRF, WAF, rate limit; usage in its header).
   from CRS inspection on `/login` (no false positives, it is never shown or
   stored in clear). Audit log as JSON in `docker compose logs nginx`.
 - **Rate limit**: 10 login attempts/min per address (burst 10) and 20 req/s for
-  the site; over it, 429. Fail2ban on the Firewall VM (step 4) reads the
-  `LOGIN FAIL ip=...` lines of the app.
+  the site; over it, 429. nginx and the app log to journald (Docker log driver),
+  and rsyslog of the VM forwards them to the Firewall VM (RELP over TLS 1.3),
+  where Fail2ban bans after 3 `LOGIN FAIL` lines of the app, 3 refusals of the
+  login rate limit or 5 ModSecurity denials (`../firewall-vm/README.md`).
 - **App (Node.js/Express)**: login with password (**Argon2id**, 64 MiB, t=3, p=4)
   **and TOTP** (RFC 6238, 6 digits, 30 s, ±1 step). One error message for every
   failure; the same work is done for unknown users (no timing oracle); each

@@ -192,7 +192,7 @@ scp /tmp/nginx.csr cc@10.10.0.10:/tmp/
 ssh -t cc@10.10.0.10 'cd CC_Project/infra/ca-vm && sudo make pki-issue NAME=nginx TYPE=server CSR=/tmp/nginx.csr CN=www.cc.local SAN="dns:www.cc.local"'
 scp cc@10.10.0.10:CC_Project/infra/ca-vm/pki/issued/nginx/cert.pem cc@10.10.0.10:CC_Project/infra/ca-vm/pki/issued/nginx/ca.pem /tmp/
 scp /tmp/cert.pem /tmp/ca.pem cc@10.20.0.10:/tmp/
-cp /tmp/ca.pem /tmp/cc-chain.pem && chmod 644 /tmp/cc-chain.pem   # for the Mac (step 8)
+cp /tmp/ca.pem /tmp/cc-chain.pem && chmod 644 /tmp/cc-chain.pem   # for the Mac (step 9)
 ```
 
 Back on the DMZ VM:
@@ -209,7 +209,64 @@ Authenticator, Aegis, FreeOTP, 1Password...): it is shown only once.
 
 Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Internet for the zones).
 
-## 8. From the Mac (the "Internet")
+## 8. Logs to the Firewall VM (rsyslog, RELP over TLS 1.3) and Fail2ban
+
+`provision.sh` already installed rsyslog on every VM: the DMZ, Internal and CA VMs
+forward their security logs (nginx, app, sshd, logins) to the Firewall VM, where
+Fail2ban reads them (`firewall-vm/README.md`, "Logs and Fail2ban"). The channel
+needs one certificate per VM from EJBCA, made like the ORG-DB one: the key stays
+on the VM, only the CSR goes to the CA VM, and the certificate is installed only
+if it chains to the **pinned** CC Root CA (same fingerprint as in step 6). Until
+then the messages wait in a disk queue on each VM.
+
+CA VM and Internal VM (console), signed directly (locally / over SSH, flow 7):
+
+```bash
+cd ~/CC_Project/infra/ca-vm            # internal-vm on the Internal VM
+sudo ../common/logging/log-tls.sh pin 'AA:BB:...'
+sudo ../common/logging/log-tls.sh request    # ca.cc.local / internal.cc.local (TLS client)
+```
+
+Firewall VM and DMZ VM (console), they cannot reach the CA VM by SSH:
+
+```bash
+cd ~/CC_Project/infra/firewall-vm      # dmz-vm on the DMZ VM
+sudo ../common/logging/log-tls.sh pin 'AA:BB:...'
+sudo ../common/logging/log-tls.sh csr        # key (stays here) + /etc/cc/log-tls/request.csr
+```
+
+Sign both CSRs on the CA VM, from the **Internal VM** (it reaches the Firewall VM,
+the DMZ VM and the CA VM):
+
+```bash
+scp cc@10.30.0.1:/etc/cc/log-tls/request.csr /tmp/log-server.csr
+scp cc@10.20.0.10:/etc/cc/log-tls/request.csr /tmp/log-dmz.csr
+scp /tmp/log-server.csr /tmp/log-dmz.csr cc@10.10.0.10:/tmp/
+ssh -t cc@10.10.0.10 'cd CC_Project/infra/ca-vm &&
+  sudo make pki-issue NAME=log-server TYPE=server CSR=/tmp/log-server.csr CN=log.cc.local SAN="dns:log.cc.local ip:10.10.0.1 ip:10.20.0.1 ip:10.30.0.1" &&
+  sudo make pki-issue NAME=log-dmz TYPE=client CSR=/tmp/log-dmz.csr CN=dmz.cc.local SAN="dns:dmz.cc.local ip:10.20.0.10"'
+I=CC_Project/infra/ca-vm/pki/issued
+scp cc@10.10.0.10:$I/log-server/cert.pem /tmp/log-server-cert.pem; scp cc@10.10.0.10:$I/log-server/ca.pem /tmp/log-ca.pem
+scp cc@10.10.0.10:$I/log-dmz/cert.pem /tmp/log-dmz-cert.pem
+scp /tmp/log-server-cert.pem /tmp/log-ca.pem cc@10.30.0.1:/tmp/
+scp /tmp/log-dmz-cert.pem /tmp/log-ca.pem cc@10.20.0.10:/tmp/
+```
+
+Back on the consoles:
+
+```bash
+sudo ../common/logging/log-tls.sh install /tmp/log-server-cert.pem /tmp/log-ca.pem   # Firewall VM
+sudo ../common/logging/log-tls.sh install /tmp/log-dmz-cert.pem /tmp/log-ca.pem      # DMZ VM
+```
+
+Tests: first on the DMZ, Internal and CA VMs (each sends a marker line), then on
+the Firewall VM (markers received, TLS policy, jails, filters, ban in nftables):
+
+```bash
+sudo ../common/logging/test-logs.sh
+```
+
+## 9. From the Mac (the "Internet")
 
 WAN address of the Firewall VM: in the firewall, `ip -4 -br addr show enp2s0`.
 
@@ -284,11 +341,38 @@ In a browser: trust `cc-root-ca.pem` (macOS: Keychain Access → System → impo
 then "Always Trust" for SSL; Firefox: Settings → Certificates → Import), open
 <https://www.cc.local>, log in with the password and the code of the authenticator app.
 
+**Fail2ban** (`firewall-vm/README.md`, "Logs and Fail2ban"). The test scripts
+above fail logins on purpose (`test-ssh.sh`: expired, revoked, wrong keys;
+`test-web.sh`: wrong passwords, TOTP reuse, rate limit), so Fail2ban bans the Mac
+after the third one. Before running them, exempt the Mac on the Firewall VM (until
+Fail2ban restarts), and take it out again afterwards:
+
+```bash
+sudo tail -3 /var/log/cc/10.30.0.10/sshd-session.log      # the Mac's address as the firewall sees it
+for j in cc-sshd cc-app-login cc-nginx-login-limit cc-nginx-modsecurity; do
+  sudo fail2ban-client set $j addignoreip <mac-ip>         # after the tests: delignoreip
+done
+```
+
+To see a ban (from the Mac, without the exemption):
+
+```bash
+ssh-keygen -q -t ed25519 -N '' -f /tmp/wrong_key                # a key the server does not know
+for i in 1 2 3; do ssh -o IdentitiesOnly=yes -i /tmp/wrong_key admin@<firewall-wan-ip> true; done
+ssh cc-internal                                            # now: timeout (banned for 30 min)
+# Firewall VM console:
+sudo fail2ban-client status cc-sshd                        # Banned IP list: <mac-ip>
+sudo nft list table inet f2b-table                         # set addr-set-cc-sshd, hook forward
+sudo fail2ban-client set cc-sshd unbanip <mac-ip>
+```
+
 ## Problems
 
 | Symptom | Check |
 |---|---|
 | A VM has no Internet during provisioning | firewall: `sudo nft list set inet cc_fw egress`; VM: `gateway`, `/etc/resolv.conf` |
 | Zones cannot reach each other | firewall: `sysctl net.ipv4.ip_forward` = 1 (0 = LOCKDOWN: `journalctl -u cc-firewall`); interface names in the `define`s; `journalctl -k \| grep CC-FW` |
+| No logs on the Firewall VM | VM: `sudo ../common/logging/log-tls.sh status`, `journalctl -u rsyslog \| grep omrelp`; firewall: `ss -tn sport = :6514`, `journalctl -u rsyslog \| grep imrelp` |
+| The Mac cannot connect any more (timeout) | banned by Fail2ban: firewall `sudo fail2ban-client banned`, then `sudo fail2ban-client unban <ip>` |
 | A service does not start | `journalctl -u <unit>`: look for `INTEGRITY FAIL` (config edited without `./provision.sh config`) |
 | EJBCA not ready | CA VM: `sudo docker compose logs -f ejbca` (first start takes 2-3 minutes) |

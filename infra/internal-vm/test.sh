@@ -14,12 +14,12 @@ echo "== Services"
 for u in postgresql@17-main ssh nftables; do
   systemctl is-active -q "$u" && ok "$u is active" || ko "$u is $(systemctl is-active "$u")"
 done
-for s in db db-tls ssh ssh-ca host; do
+for s in db db-tls ssh ssh-ca host rsyslog log-tls; do
   systemctl is-active -q "cc-integrity@$s.timer" && ok "integrity timer of $s is active" || ko "integrity timer of $s is not active"
 done
 
 echo "== Configuration integrity (HMAC-SHA3-256)"
-for s in db db-tls ssh ssh-ca host; do
+for s in db db-tls ssh ssh-ca host rsyslog log-tls; do
   out=$(verify "$s"); [[ $out == "INTEGRITY OK"* ]] && ok "$s: $out" || ko "$s: $out"
 done
 conf=/etc/postgresql/17/main/pg_hba.conf

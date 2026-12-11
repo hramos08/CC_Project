@@ -21,8 +21,11 @@ sudo ./ssh-ca.sh pin SHA256:...   # once: fingerprint of the SSH user CA (CA VM 
 sudo ./ssh-ca.sh request          # host certificate + admin certificate from the SSH CA (CA VM)
 sudo ./ssh-ca.sh krl              # install the current KRL after a revocation on the CA VM
 sudo ./ssh-ca.sh status           # pin, CAs, certificates, KRL, bootstrap, open sessions
+sudo ../common/logging/log-tls.sh pin <SHA256>   # log channel to the Firewall VM (INSTALL step 8)
+sudo ../common/logging/log-tls.sh request        # certificate internal.cc.local from EJBCA (over SSH)
+sudo ../common/logging/test-logs.sh              # forwarding tests (then on the Firewall VM)
 sudo ./test.sh                    # tests (evidence for the report)
-./test-ssh.sh                     # from the administrator's computer: SSH tests (INSTALL step 8)
+./test-ssh.sh                     # from the administrator's computer: SSH tests (INSTALL step 9)
 journalctl -u 'cc-integrity@*'    # integrity checks (every 60 s)
 ```
 
@@ -136,7 +139,16 @@ terminal). `./ssh-ca.sh bootstrap off` removes it.
 - `cc-integrity@<svc>.timer` checks every 60 s; failures are logged as
   `INTEGRITY FAIL <file>` in the journal and the unit shows in `systemctl --failed`.
 
-Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key, certificates, `network.conf` and pinned root, by `tls.sh`), `ssh` (sshd_config, PAM, session counter), `ssh-ca` (trusted CA, pin, principals, KRL, certificates, by `ssh-ca.sh`), `host` (nftables.conf).
+Protected: `db` (postgresql.conf, pg_hba.conf), `db-tls` (TLS key, certificates, `network.conf` and pinned root, by `tls.sh`), `ssh` (sshd_config, PAM, session counter), `ssh-ca` (trusted CA, pin, principals, KRL, certificates, by `ssh-ca.sh`), `host` (nftables.conf), `rsyslog` (forwarding of the auth logs to the Firewall VM), `log-tls` (key, certificate and pin of the log channel, by `log-tls.sh`).
+
+## Logs
+
+rsyslog forwards the `auth`/`authpriv` messages (sshd and sshd-session with the
+certificate ID and serial, sudo) and `cc-ssh-limit` to the Firewall VM, over RELP
+with mutual TLS 1.3 (`services/rsyslog`, certificate `internal.cc.local`), where
+Fail2ban bans an address after 3 failed SSH connections in 10 minutes
+(`../firewall-vm/README.md`, "Logs and Fail2ban"). They are also kept locally
+(`journalctl`, `/var/log/auth.log`).
 
 ## SSH and the database on the same VM
 

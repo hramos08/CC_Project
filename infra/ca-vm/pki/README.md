@@ -11,7 +11,8 @@ CC Root CA  (ECDSA P-384, SHA-384, 20 y)        EJBCA, crypto token "CC Root CA"
 └── CC Issuing CA (ECDSA P-384, 5 y, pathlen 0)  EJBCA, crypto token "CC Issuing CA"
     ├── nginx      (TLS server, DMZ)               CRL every 24 h and on each revocation
     ├── db         (TLS server, Internal VM)       OCSP responder (8080, only Nginx)
-    └── clients    (TLS client, e.g. rsyslog)
+    ├── log-server (TLS server, Firewall VM: log.cc.local, rsyslog)
+    └── log-dmz, log-internal, log-ca  (TLS client, rsyslog of each VM)
 
 ManagementCA (EJBCA internal)  → only the administrator certificate (SuperAdmin)
 ```

@@ -36,7 +36,7 @@ container entrypoint wrapper and, for the VMs, `vm-install.sh` + `cc-integrity@.
 | 7 | Internal VM 10.30.0.10 (sshd) | CA VM 10.10.0.10 | TCP/22 | `ssh -J` to administer the CA VM |
 | 8 | Internal VM 10.30.0.10 (sshd) | DMZ VM 10.20.0.10 | TCP/22 | `ssh -J` to administer the DMZ VM |
 | - | EJBCA | EJBCA-DB | 127.0.0.1:5432 | inside the CA VM, never on the network |
-| - | DMZ VM, CA VM, Internal VM | Firewall VM | TCP/6514 | rsyslog over TLS -> Fail2ban (log flow) |
+| - | DMZ VM, CA VM, Internal VM | Firewall VM | TCP/6514 | rsyslog, RELP over TLS 1.3 (mutual, EJBCA certificates) -> Fail2ban (log flow) |
 
 nginx and the app share the DMZ VM's address, so flows 4 and 5 are filtered by
 host (10.20.0.10), not by container: ORG-DB additionally requires the app's

@@ -1,0 +1,45 @@
+# Jails of the Firewall VM (/etc/fail2ban/jail.d/10-cc-jails.local).
+# Logs: /var/log/cc/<address of the sender>/<program>.log, written by rsyslog from
+# the TLS connections of the VMs (the directory comes from the TCP peer address,
+# not from the message, so one VM cannot write in the files of another).
+# Defaults (maxretry 3, findtime 10m, bantime 30m, ban in forward): 00-cc-nftables.local.
+
+# OpenSSH of the Internal VM (flow 2, WAN 22 -> 10.30.0.10:22): every connection
+# that ends without a successful login (wrong key, unknown user, expired or revoked
+# certificate, too many keys offered). The session limit (5) is not counted.
+[cc-sshd]
+enabled  = true
+filter   = cc-sshd
+logpath  = /var/log/cc/10.30.0.10/sshd-session.log
+port     = 22
+
+# App login (flow 1): wrong password, unknown user, wrong or reused TOTP code.
+[cc-app-login]
+enabled  = true
+filter   = cc-app-login
+logpath  = /var/log/cc/10.20.0.10/app.log
+port     = 443
+
+# Login brute force faster than the nginx limit (10/min per client and user):
+# requests refused with 429 by limit_req zone "login".
+[cc-nginx-login-limit]
+enabled  = true
+filter   = cc-nginx-limit
+logpath  = /var/log/cc/10.20.0.10/nginx.log
+port     = 443
+
+# Requests blocked by ModSecurity (OWASP CRS: SQLi, XSS, scanners...). A scanner
+# sends many in a few seconds; a false positive of a real user rarely repeats 5
+# times in 10 minutes.
+[cc-nginx-modsecurity]
+enabled  = true
+filter   = cc-nginx-modsecurity
+logpath  = /var/log/cc/10.20.0.10/nginx.log
+port     = 443
+maxretry = 5
+
+# Debian's own jail (sshd of this VM, from the journal): this sshd accepts only the
+# Internal VM (nftables input), which is in ignoreip, and a ban in the forward
+# hook would not apply to it anyway.
+[sshd]
+enabled  = false

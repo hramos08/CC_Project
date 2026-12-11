@@ -35,9 +35,13 @@ x-hardening: &hardening
   security_opt:
     - no-new-privileges:true
   pids_limit: 256
+  # journald: rsyslog of the VM forwards the lines of nginx and the app (tag = the
+  # compose service name) to the Firewall VM, where Fail2ban reads them
+  # (services/rsyslog). `docker compose logs` still works with this driver.
   logging:
-    driver: json-file
-    options: { max-size: "10m", max-file: "5" }
+    driver: journald
+    options:
+      tag: '{{index .ContainerLabels "com.docker.compose.service"}}'
   network_mode: host             # the VM's address
   extra_hosts:                   # the names the services use (also in the VM's /etc/hosts)
     - "db.cc.local:10.30.0.10"

@@ -1,14 +1,28 @@
-# Fail2ban on the Firewall VM bans with nftables, in the forward
-# hook: nginx and OpenSSH are behind the VM, so the traffic to ban is forwarded.
-# Fail2ban keeps its own table (inet f2b-table, priority -1, before inet cc_fw),
-# so reloading the firewall does not remove the current bans.
+# Fail2ban on the Firewall VM (/etc/fail2ban/jail.d/00-cc-nftables.local).
 #
-# The jails (nginx failed logins, ModSecurity blocks, sshd) read the logs that
-# the DMZ VM and the other VMs forward with rsyslog over TLS (TCP/6514); they are
-# added with that step.
+# Bans with nftables in the forward hook: nginx and OpenSSH are behind this VM,
+# so the traffic to ban is forwarded (DNAT keeps the real client address). Fail2ban
+# keeps its own table (inet f2b-table, priority -1, before inet cc_fw), so reloading
+# the firewall does not remove the current bans, and a banned address loses every
+# forwarded port (allports), also connections that were already open.
+#
+# The jails (10-cc-jails.local) read the logs that the DMZ VM and the Internal VM
+# send with rsyslog over TLS (TCP/6514) to /var/log/cc/<address of the VM>/.
+#
+# Policy (Assignment #2): a client whose login fails more than 2 times within
+# 10 minutes is banned for 30 minutes; a client banned again within a day gets a
+# longer ban each time (bantime.increment, at most 1 week).
 [DEFAULT]
 banaction          = nftables[type=allports, chain_hook=forward, blocktype=drop]
 banaction_allports = nftables[type=allports, chain_hook=forward, blocktype=drop]
 maxretry = 3
 findtime = 10m
 bantime  = 30m
+bantime.increment  = true
+bantime.factor     = 2
+bantime.maxtime    = 1w
+# Debian's default is the systemd journal; these jails read files.
+backend = auto
+# Never ban the VMs of the zones (only clients on the Internet side are banned):
+# banning 10.30.0.10 would also cut the replies of ORG-DB to the app, and so on.
+ignoreip = 127.0.0.1/8 ::1 10.10.0.0/24 10.20.0.0/24 10.30.0.0/24
