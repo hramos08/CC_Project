@@ -1,1 +1,10 @@
-config/nginx.conf   /etc/nginx/cc/nginx.conf
+# <file relative to this folder>   <path in the container>
+config/nginx.conf                  /etc/nginx/cc/nginx.conf
+config/modsecurity/setup.conf      /etc/nginx/cc/modsecurity/setup.conf
+config/modsecurity/modsecurity.conf /etc/nginx/cc/modsecurity/modsecurity.conf
+config/modsecurity/crs-setup.conf  /etc/nginx/cc/modsecurity/crs-setup.conf
+# TLS certificate of www.cc.local (leaf + CC Issuing CA) and the CC chain for
+# OCSP stapling; written by scripts/tls.sh install. The private key is a Docker
+# secret (secrets/tls_nginx_key), not in this folder.
+config/tls/cert.pem                /etc/nginx/cc/tls/cert.pem
+config/tls/ca.pem                  /etc/nginx/cc/tls/ca.pem

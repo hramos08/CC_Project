@@ -1,5 +1,12 @@
-# Node.js application (internal, behind Nginx). Base stub: the real Express app,
-# Argon2id + TOTP login and the TLS connection to ORG-DB are added in step 3.
+# Node.js application (internal, behind nginx): Express, Argon2id + TOTP login,
+# ORG-DB over TLS 1.3 (verify-full + CRL). Dependencies pinned by package-lock.json.
+FROM node:24-trixie-slim AS deps
+WORKDIR /srv/app
+COPY package.json package-lock.json ./
+# Exactly the locked versions, no dev dependencies, no install scripts of other
+# packages (argon2 ships prebuilt binaries for linux x64/arm64).
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
 FROM node:24-trixie-slim
 
 RUN apt-get update \
@@ -9,6 +16,8 @@ RUN apt-get update \
 COPY --from=common --chmod=0555 integrity/ /opt/integrity/
 
 WORKDIR /srv/app
+COPY --from=deps --chown=root:root /srv/app/node_modules ./node_modules
+COPY --chown=root:root package.json ./
 COPY --chown=root:root src/ ./
 
 USER node

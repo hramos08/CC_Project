@@ -27,11 +27,11 @@ container entrypoint wrapper and, for the VMs, `vm-install.sh` + `cc-integrity@.
 
 | # | From | To | Port | Purpose |
 |---|---|---|---|---|
-| 1 | Internet | Firewall VM -> DMZ VM 10.20.0.10 (nginx) | TCP/443 (DNAT -> 8080; 8443 in step 3) | HTTPS (TLS 1.3) |
+| 1 | Internet | Firewall VM -> DMZ VM 10.20.0.10 (nginx) | TCP/443 (DNAT -> 8443), TCP/80 (DNAT -> 8080) | HTTPS (TLS 1.3); 80 only answers 301 -> https |
 | 2 | Internet | Firewall VM -> Internal VM 10.30.0.10 | TCP/22 (DNAT) | SSH (administration) |
 | 3 | nginx | app | 127.0.0.1:3000 | HTTP inside the DMZ VM (does not cross the network) |
-| 4 | DMZ VM 10.20.0.10 (app) | ORG-DB 10.30.0.10 | TCP/5432 | PostgreSQL over TLS |
-| 5 | DMZ VM 10.20.0.10 (nginx) | EJBCA 10.10.0.10 | TCP/8080 | OCSP (stapling) and CRL |
+| 4 | DMZ VM 10.20.0.10 (app) | ORG-DB 10.30.0.10 | TCP/5432 | PostgreSQL over TLS 1.3 (verify-full + CRL) |
+| 5 | DMZ VM 10.20.0.10 (nginx, `tls.sh crl`) | EJBCA 10.10.0.10 | TCP/8080 | OCSP (stapling) and CRL |
 | 6 | Internal VM 10.30.0.10 (sshd) | EJBCA 10.10.0.10 | TCP/8443 | SSH tunnel to the EJBCA admin UI |
 | 7 | Internal VM 10.30.0.10 (sshd) | CA VM 10.10.0.10 | TCP/22 | `ssh -J` to administer the CA VM |
 | 8 | Internal VM 10.30.0.10 (sshd) | DMZ VM 10.20.0.10 | TCP/22 | `ssh -J` to administer the DMZ VM |

@@ -53,7 +53,7 @@ Default `drop` on `input` and `forward`; `invalid` dropped and
 
 | # | From | To | Port | Rule |
 |---|---|---|---|---|
-| 1 | Internet | DMZ VM 10.20.0.10 (nginx) | TCP/443 → 8080 (base) / 8443 (step 3) | DNAT, `ct status dnat` in forward |
+| 1 | Internet | DMZ VM 10.20.0.10 (nginx) | TCP/443 → 8443 (HTTPS), TCP/80 → 8080 (301 → https) | DNAT, `ct status dnat` in forward |
 | 2 | Internet | Internal VM 10.30.0.10 | TCP/22 | DNAT; max. 10 new connections/min per IP |
 | 4 | DMZ VM 10.20.0.10 (app) | ORG-DB 10.30.0.10 | TCP/5432 | forward, no NAT |
 | 5 | DMZ VM 10.20.0.10 (nginx) | EJBCA 10.10.0.10 | TCP/8080 | forward, no NAT |
@@ -71,9 +71,9 @@ Default `drop` on `input` and `forward`; `invalid` dropped and
 - Anti-spoofing: reverse-path check with `fib` (one zone cannot use another
   zone's addresses) and drop of private sources arriving on the WAN.
 - UDP/TCP 53 is not exposed: the scenario has no DNS server.
-- Step 3: set `NGINX_PORT = 8443` when nginx serves TLS. For the HTTP → HTTPS
-  redirect (HSTS), uncomment the two TCP/80 rules (marked "Step 3"); this opens
-  TCP/80 as well, which the report must then list as an exception.
+- TCP/80 is open only for the HTTP → HTTPS redirect: nginx answers every request
+  on it with a 301 and no content (HSTS then keeps browsers on HTTPS). It is the
+  one exception to "only 22 and 443".
 - Flow 3 (nginx → app) is inside the DMZ VM (127.0.0.1:3000) and does not cross this VM.
 
 ## Configuration integrity
@@ -100,7 +100,7 @@ unit that refuses to start is enough): `ip_forward` is 0 at boot
 
 ```bash
 # From the Internet side
-nmap -Pn -p- <WAN IP>                     # only 22 and 443 open
+nmap -Pn -p- <WAN IP>                     # only 22, 80 (redirect) and 443 open
 nmap -Pn -sU -p 53 <WAN IP>               # 53 not open
 # From the DMZ (e.g. docker exec into nginx / app)
 nc -vz -w3 10.30.0.10 5432                # from nginx: dropped; from app: open

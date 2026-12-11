@@ -1,1 +1,6 @@
-config/config.json   /etc/app/config.json
+# <file relative to this folder>   <path in the container>
+config/config.json                 /etc/app/config.json
+# CC chain (CC Issuing CA + pinned CC Root CA) and CRLs for the TLS connection to
+# ORG-DB; written by scripts/tls.sh (install, crl).
+config/tls/ca.pem                  /etc/app/tls/ca.pem
+config/tls/crls.pem                /etc/app/tls/crls.pem

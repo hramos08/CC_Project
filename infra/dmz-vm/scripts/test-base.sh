@@ -75,6 +75,20 @@ else ko "app sockets: $(ss -Hltn 'sport = :3000')"; fi
 hc=$(nft list chain inet cc_host input 2>/dev/null)   # once: "nft | grep -q" fails with pipefail (SIGPIPE)
 grep -q 'policy drop' <<<"$hc" && ok "host firewall: input policy drop" || ko "host firewall input policy"
 
+echo "== TLS material (step 3)"
+ss -Hltn 'sport = :8443' | grep -q ':8443' && ok "nginx listens on 8443 (HTTPS)" || ko "nothing on 8443"
+st=$(scripts/tls.sh status 2>&1)
+[[ $st == *"valid, chains to the pinned CC Root CA"* ]] && ok "nginx certificate chains to the pinned CC Root CA" || ko "nginx certificate: $(grep -m1 -E 'NOT|none' <<<"$st")"
+[[ $st == *"issuer=CN=CC Issuing CA"*"nextUpdate"* ]] && ok "app has the CRLs of the CC CAs ($(grep -c nextUpdate <<<"$st"))" || ko "app CRLs missing: scripts/tls.sh crl"
+systemctl is-active -q cc-crl.timer && ok "cc-crl.timer active (CRLs refreshed every hour)" || ko "cc-crl.timer not active"
+hs=$(timeout 5 openssl s_client -connect 127.0.0.1:8443 -servername www.cc.local -CAfile services/nginx/config/tls/ca.pem \
+       -verify_hostname www.cc.local -verify_return_error </dev/null 2>&1)
+[[ $hs == *"Verify return code: 0"* && $hs == *X25519MLKEM768* ]] && ok "TLS 1.3 handshake with X25519MLKEM768, certificate valid for www.cc.local" \
+  || ko "handshake: $(grep -m1 -iE 'error|alert|group' <<<"$hs")"
+[ "$(stat -c %a secrets 2>/dev/null)" = 700 ] && ok "secrets/ (nginx key, passwords) is 0700" || ko "secrets/ is $(stat -c %a secrets)"
+r=$(dc exec -T app node -e "fetch('http://127.0.0.1:3000/health').then(r=>console.log(r.status))" 2>/dev/null)
+[ "$r" = 200 ] && ok "app answers on 127.0.0.1:3000 (behind nginx)" || ko "app health: $r"
+
 echo "== Network segmentation (through the Firewall VM)"
 expect_tcp nginx 127.0.0.1 3000 open      # nginx -> app (loopback)
 LAB=1

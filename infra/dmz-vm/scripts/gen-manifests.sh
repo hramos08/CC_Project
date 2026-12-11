@@ -18,5 +18,13 @@ for svc in $services; do
   mkdir -p "$dir/integrity"
   [ -f "$dir/integrity.list" ] || { echo "skip     $svc (no integrity.list)"; continue; }
   [ -r "$key" ] || { echo "missing $key: run scripts/gen-secrets.sh first" >&2; exit 1; }
-  sh "$INTEGRITY" generate "$key" "$dir/integrity.list" "$dir" "$dir/integrity/MANIFEST"
+  # Files that do not exist yet (TLS files before scripts/tls.sh) are left out,
+  # with a notice: the manifest covers what is installed. The service itself
+  # refuses to work without them (nginx does not start, the app does not connect).
+  list=$(mktemp)
+  grep -v '^#' "$dir/integrity.list" | grep -v '^[[:space:]]*$' | while read -r src dst; do
+    if [ -e "$dir/$src" ]; then echo "$src $dst"; else echo "skip     $dir/$src (not installed yet)" >&2; fi
+  done > "$list"
+  sh "$INTEGRITY" generate "$key" "$list" "$dir" "$dir/integrity/MANIFEST"
+  rm -f "$list"
 done

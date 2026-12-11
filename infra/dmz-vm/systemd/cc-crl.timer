@@ -1,0 +1,12 @@
+# EJBCA issues a new CRL of the CC Issuing CA every 24 h (and on every
+# revocation); checking every hour bounds the delay before a revocation reaches the app.
+[Unit]
+Description=CC: refresh the CRLs every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

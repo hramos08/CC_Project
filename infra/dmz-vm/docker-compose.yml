@@ -7,11 +7,15 @@
 #   Internal VM  10.30.0.10  ORG-DB (native PostgreSQL) + OpenSSH (native)
 #
 # Both containers use the network of the VM (network_mode: host), like EJBCA on
-# the CA VM: the DMZ has a single address. nginx listens on 8080 (8443 in step 3),
-# the app only on 127.0.0.1:3000, so it is reachable only from nginx. The host
-# firewall (services/host/config/nftables.conf) accepts only nginx's port.
-# The Firewall VM DNATs TCP/443 to 10.20.0.10, without NAT on the way out, so
-# ORG-DB and the CA VM see 10.20.0.10 as the source.
+# the CA VM: the DMZ has a single address. nginx listens on 8443 (HTTPS, TLS 1.3)
+# and 8080 (only a redirect to HTTPS), the app only on 127.0.0.1:3000, so it is
+# reachable only from nginx. The host firewall (services/host/config/nftables.conf)
+# accepts only nginx's ports. The Firewall VM DNATs TCP/443 -> 8443 and
+# TCP/80 -> 8080, without NAT on the way out, so ORG-DB and the CA VM see
+# 10.20.0.10 as the source.
+#
+# TLS material (scripts/tls.sh): the nginx key is a Docker secret made on this
+# VM; certificates, CC chain and CRLs are in services/*/config/tls/ (integrity).
 #
 # First run:  sudo ./provision.sh   (packages, host firewall, secrets, manifests, up)
 #
@@ -34,7 +38,10 @@ x-hardening: &hardening
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
-  network_mode: host             # the VM's address; pki.cc.local / db.cc.local come from the VM's /etc/hosts
+  network_mode: host             # the VM's address
+  extra_hosts:                   # the names the services use (also in the VM's /etc/hosts)
+    - "db.cc.local:10.30.0.10"
+    - "pki.cc.local:10.10.0.10"
 
 x-build: &build
   additional_contexts:
@@ -49,29 +56,32 @@ secrets:
   db_app_rw_password:   { file: ./secrets/db_app_rw_password }   # copied from the Internal VM
   db_app_ro_password:   { file: ./secrets/db_app_ro_password }   # copied from the Internal VM
   app_totp_enc_key:     { file: ./secrets/app_totp_enc_key }
+  tls_nginx_key:        { file: ./secrets/tls_nginx_key }        # scripts/tls.sh csr + install
 
 services:
   nginx:
     <<: *hardening
     build: { <<: *build, context: images/nginx }
-    image: cc/nginx:base
-    # OCSP to the CA VM (10.10.0.10:8080) through the Firewall VM
+    image: cc/nginx:step3
+    # OCSP stapling: EJBCA on the CA VM (10.10.0.10:8080, flow 5) through the Firewall VM
     depends_on:
       app: { condition: service_healthy }
     secrets:
       - { source: integrity_key_nginx, target: integrity_key }
+      - { source: tls_nginx_key, target: tls_key }
     volumes:
       - ./services/nginx/config:/etc/nginx/cc:ro
       - ./services/nginx/integrity:/opt/integrity/manifest:ro
     tmpfs:
       - /tmp:uid=101,gid=101
-    # Listens on 10.20.0.10:8080 (step 3: 8443); the Firewall VM DNATs TCP/443 to it.
+    # Listens on 10.20.0.10:8443 (HTTPS) and :8080 (redirect).
 
   app:
     <<: *hardening
     build: { <<: *build, context: images/app }
-    image: cc/app:base
-    # Listens on 127.0.0.1:3000 (config.json). ORG-DB (10.30.0.10:5432) through the Firewall VM.
+    image: cc/app:step3
+    # Listens on 127.0.0.1:3000 (config.json). ORG-DB (db.cc.local = 10.30.0.10:5432, flow 4)
+    # through the Firewall VM, TLS 1.3 verify-full + CRL (services/app/config/tls).
     environment:
       APP_CONFIG: /etc/app/config.json
     secrets:

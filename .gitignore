@@ -20,6 +20,8 @@ infra/firewall-vm/services/firewall/config/interfaces.nft
 
 # Local environment
 infra/dmz-vm/.env
+# CSRs waiting to be signed on the CA VM (public, but per deployment)
+infra/dmz-vm/requests/
 
 # Node
 node_modules/

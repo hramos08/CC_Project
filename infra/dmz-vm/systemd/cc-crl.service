@@ -1,0 +1,10 @@
+# Downloads the CRLs of the CC Root CA and the CC Issuing CA from EJBCA (flow 5),
+# verifies them against the pinned chain and reloads the app if they changed.
+[Unit]
+Description=CC: refresh the CRLs used by the app for the TLS connection to ORG-DB
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=@DMZ@/scripts/tls.sh crl

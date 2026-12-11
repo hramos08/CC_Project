@@ -186,12 +186,36 @@ Keep `/etc/cc/tls/db/ca.pem`: the app needs it (step 3).
 
 ```bash
 cd ~/CC_Project/infra/dmz-vm
-sudo ./provision.sh              # Docker, nftables, secrets, manifests, nginx + app
+sudo ./provision.sh              # Docker, nftables, secrets, manifests, images, app (nginx waits for its certificate)
 # the two passwords of step 6:
 sudo nano secrets/db_app_rw_password secrets/db_app_ro_password
-sudo make restart SVC=app
+sudo scripts/tls.sh pin 'AA:BB:...'   # same CC Root CA fingerprint as in step 6
+sudo scripts/tls.sh csr               # nginx key (stays here) + requests/nginx.csr
+```
+
+Sign the CSR on the CA VM. The DMZ VM cannot reach the CA VM by SSH; the
+Internal VM can reach both (flows 7 and 8), so do it from the **Internal VM**:
+
+```bash
+scp cc@10.20.0.10:CC_Project/infra/dmz-vm/requests/nginx.csr /tmp/
+scp /tmp/nginx.csr cc@10.10.0.10:/tmp/
+ssh -t cc@10.10.0.10 'cd CC_Project/infra/ca-vm && sudo make pki-issue NAME=nginx TYPE=server CSR=/tmp/nginx.csr CN=www.cc.local SAN="dns:www.cc.local"'
+scp cc@10.10.0.10:CC_Project/infra/ca-vm/pki/issued/nginx/cert.pem cc@10.10.0.10:CC_Project/infra/ca-vm/pki/issued/nginx/ca.pem /tmp/
+scp /tmp/cert.pem /tmp/ca.pem cc@10.20.0.10:/tmp/
+cp /tmp/ca.pem /tmp/cc-chain.pem && chmod 644 /tmp/cc-chain.pem   # for the Mac (step 8)
+```
+
+Back on the DMZ VM:
+
+```bash
+sudo scripts/tls.sh install /tmp/cert.pem /tmp/ca.pem   # checks it against the pinned root, CRLs, starts nginx
+sudo docker compose exec app node cli.js add-user alice editor   # asks the password; prints the TOTP secret / otpauth URI
+sudo docker compose exec app node cli.js add-user bob reader
 sudo make test
 ```
+
+Load each `otpauth://` URI (or the secret) in an authenticator app (Google
+Authenticator, Aegis, FreeOTP, 1Password...): it is shown only once.
 
 Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Internet for the zones).
 
@@ -200,18 +224,33 @@ Then, on the Firewall VM: `sudo nft flush set inet cc_fw egress` (no more Intern
 WAN **Bridged** (address: on the firewall, `ip -4 -br addr`, the interface with DHCP):
 
 ```bash
-curl http://<firewall-wan-ip>:443/                       # base stage: HTTP on 443 -> nginx:8080
+echo '<firewall-wan-ip>  www.cc.local' | sudo tee -a /etc/hosts
+scp -i ~/.ssh/cc_admin admin@<firewall-wan-ip>:/tmp/cc-chain.pem .   # CC Issuing CA + CC Root CA (step 7)
+awk '/BEGIN/{n++} n==2' cc-chain.pem > cc-root-ca.pem
+openssl x509 -in cc-root-ca.pem -noout -fingerprint -sha256        # must be the value read on the CA VM console
+curl --cacert cc-root-ca.pem https://www.cc.local/login            # TLS 1.3, login page
+curl -I http://www.cc.local/                                       # 301 -> https
 ssh -i ~/.ssh/cc_admin admin@<firewall-wan-ip>           # -> Internal VM (DNAT 22)
 ssh -i ~/.ssh/cc_admin -J admin@<firewall-wan-ip> cc@10.10.0.10   # -> CA VM (after step 4: PermitOpen)
-nmap -Pn -p 1-1024 <firewall-wan-ip>                     # only 22 and 443 open
+nmap -Pn -p 1-1024 <firewall-wan-ip>                     # only 22, 80 and 443 open
+WEB=<firewall-wan-ip> CA=cc-root-ca.pem EDITOR='alice:<pw>:<totp secret>' READER='bob:<pw>:<totp secret>' \
+  ~/CC_Project/infra/dmz-vm/scripts/test-web.sh       # needs openssl 3.5 (brew install openssl@3) for the ML-KEM check
 ```
 
-WAN **NAT** with port forwarding:
+In a browser: trust `cc-root-ca.pem` (macOS: Keychain Access → System → import,
+then "Always Trust" for SSL; Firefox: Settings → Certificates → Import), open
+<https://www.cc.local>, log in with the password and the code of the authenticator app.
+
+WAN **NAT** with port forwarding (8443 → 443, 2222 → 22): use `127.0.0.1  www.cc.local`
+in `/etc/hosts` and <https://www.cc.local:8443>. The HTTP redirect points to port
+443, so it only works with the bridged WAN (or add a forward 80 → 80 as root).
 
 ```bash
-curl http://127.0.0.1:8443/
+scp -P 2222 -i ~/.ssh/cc_admin admin@127.0.0.1:/tmp/cc-chain.pem .
+curl --cacert cc-root-ca.pem https://www.cc.local:8443/login
 ssh -i ~/.ssh/cc_admin -p 2222 admin@127.0.0.1
 ssh -i ~/.ssh/cc_admin -J admin@127.0.0.1:2222 cc@10.10.0.10      # after step 4
+WEB=127.0.0.1 HTTPS_PORT=8443 CA=cc-root-ca.pem EDITOR=... READER=... ~/CC_Project/infra/dmz-vm/scripts/test-web.sh
 ```
 
 The Firewall VM itself is administered from its console: TCP/22 on the WAN

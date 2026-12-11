@@ -1,5 +1,15 @@
 {
   "name": "cc-app",
   "listen": "127.0.0.1",
-  "port": 3000
+  "port": 3000,
+  "db": {
+    "host": "db.cc.local",
+    "port": 5432,
+    "database": "org",
+    "ca": "/etc/app/tls/ca.pem",
+    "crl": "/etc/app/tls/crls.pem",
+    "connectTimeoutMs": 5000
+  },
+  "session": { "idleMinutes": 15, "maxHours": 8 },
+  "totp": { "issuer": "CC Lab", "window": 1 }
 }
