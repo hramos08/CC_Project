@@ -17,7 +17,11 @@ have nmap || { echo "needs nmap (brew install nmap)"; exit 1; }
 banner "Attack 0 - reconnaissance (nmap)"
 
 step "TCP: all 65535 ports (connect scan)"
-nmap -Pn -sT -p- -T4 --min-rate 1500 --max-retries 1 -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
+# The firewall drops the closed ports in silence, so nmap waits for a timeout on
+# each one: a plain -p- can take 30-60 min. Open ports answer at once, so a high
+# --min-rate with --max-retries 0 (send each probe once) and a --host-timeout
+# cap finds 22/80/443 in a few minutes and never runs without end.
+nmap -Pn -sT -p- -T4 --min-rate 4000 --max-retries 0 --host-timeout 360s -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
 open=$(grep -E '^[0-9]+/tcp +open' "$WORK/tcp.txt" | cut -d/ -f1 | tr '\n' ' ')
 [ "${open% }" = "22 80 443" ] && blocked "only 22, 80 and 443 answer; every other port is filtered (dropped, no RST): no database, CA or admin console exposed" \
   || note "open TCP ports: $open"
