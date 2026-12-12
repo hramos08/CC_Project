@@ -583,6 +583,7 @@ Antes disso, também se corrigiram três falsos FAIL no `pki-test`:
 ```
 Docs/
   README.md                ← este documento
+  ATAQUES.md               red team: plano, resultados e mitigações dos ataques
   diagram/                 diagrama da arquitetura e dos fluxos (drawio, png, svg, pdf)
   evidence/2026-12-11/     resultados dos testes e do desempenho
   *.pdf                    enunciados e relatório do Assignment #1
@@ -592,6 +593,8 @@ infra/
   INSTALL-virtualbox.md    o mesmo em VirtualBox
   common/integrity/        HMAC-SHA3-256: hmac-sha3-256.sh, integrity.sh, entrypoint.sh,
                            vm-install.sh, systemd/cc-integrity@.{service,timer}
+  attacks/                 red team: 00-recon, 10-mitm, 20-web-bruteforce, 30-web-scan,
+                           40-ssh-bruteforce, fw-evidence (consola da firewall), run-all
   common/logging/          log-tls.sh (certificados de logs), test-logs.sh
   firewall-vm/             nftables, Fail2ban, servidor rsyslog, provision.sh
   ca-vm/                   EJBCA (container) + EJBCA-DB, pki/ (scripts da PKI e da CA de SSH)
