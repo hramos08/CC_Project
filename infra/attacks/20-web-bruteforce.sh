@@ -37,7 +37,7 @@ changeme
 P@ssw0rd
 summer2026
 EOF
-KU=${KNOWN%%:*}; KP=${KNOWN#*:}
+KU=${KNOWN:-}; KU=${KU%%:*}; KP=${KNOWN:-}; KP=${KP#*:}
 if [ -n "${KNOWN:-}" ]; then   # the right password goes in the middle of the list
   USERS="$KU $USERS"
   { head -6 $WORK/pw.txt; printf '%s\n' "$KP"; tail -n +7 $WORK/pw.txt; } > $WORK/pw2.txt; mv $WORK/pw2.txt $WORK/pw.txt
