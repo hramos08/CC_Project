@@ -30,3 +30,6 @@ node_modules/
 .DS_Store
 .vscode/
 .idea/
+
+# red-team scratch files
+infra/attacks/hydra.restore
