@@ -17,19 +17,14 @@ have nmap || { echo "needs nmap (brew install nmap)"; exit 1; }
 banner "Attack 0 - reconnaissance (nmap)"
 
 step "TCP ports (the firewall drops the closed ones in silence)"
-# A connect scan (-sT) waits on the OS socket timeout for every filtered port,
-# which macOS throttles to ~50/s: a full -p- then takes ~20 min. As root a SYN
-# scan (-sS) sends raw packets that nmap times itself (--max-rtt-timeout), so all
-# 65535 ports finish in well under a minute. Without root, fall back to a connect
-# scan of the 3000 most common ports, which still shows only 22/80/443 answer.
-if [ "$(id -u)" = 0 ]; then
-  SCAN="-sS -p-"; note "root: SYN scan of all 65535 ports"
-else
-  SCAN="-sT --top-ports 3000"; note "not root: connect scan of the 3000 most common ports (run with sudo for all 65535 via SYN)"
-fi
-# --max-retries 1: send a second probe if the first is lost, so a real open port
-# (22) is not missed under the load of the full scan; still fast with a SYN scan.
-nmap -Pn $SCAN -T4 --min-rate 5000 --max-retries 1 --max-rtt-timeout 500ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
+# Connect scan (-sT): it goes through the OS stack, so it crosses the VMware NAT.
+# A raw SYN scan (-sS, needs root) does NOT cross the Fusion NAT here -- every
+# port, open ones included, comes back filtered -- so it is not used. The OS
+# blocks on a socket timeout per filtered port (macOS throttles this to ~50/s),
+# so a full -p- takes ~20 min and under that load a lone probe to an open port
+# can be lost; the top 3000 ports scan fast and reliably and still show that only
+# 22/80/443 answer (a full -p- run confirms every other port is filtered too).
+nmap -Pn -sT --top-ports 3000 -T4 --max-retries 1 --max-rtt-timeout 500ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
 open=$(grep -E '^[0-9]+/tcp +open' "$WORK/tcp.txt" | cut -d/ -f1 | tr '\n' ' ')
 [ "${open% }" = "22 80 443" ] && blocked "only 22, 80 and 443 answer; every other port is filtered (dropped, no RST): no database, CA or admin console exposed" \
   || note "open TCP ports: $open"
