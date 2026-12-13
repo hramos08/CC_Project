@@ -27,7 +27,9 @@ if [ "$(id -u)" = 0 ]; then
 else
   SCAN="-sT --top-ports 3000"; note "not root: connect scan of the 3000 most common ports (run with sudo for all 65535 via SYN)"
 fi
-nmap -Pn $SCAN -T4 --min-rate 5000 --max-retries 0 --max-rtt-timeout 400ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
+# --max-retries 1: send a second probe if the first is lost, so a real open port
+# (22) is not missed under the load of the full scan; still fast with a SYN scan.
+nmap -Pn $SCAN -T4 --min-rate 5000 --max-retries 1 --max-rtt-timeout 500ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
 open=$(grep -E '^[0-9]+/tcp +open' "$WORK/tcp.txt" | cut -d/ -f1 | tr '\n' ' ')
 [ "${open% }" = "22 80 443" ] && blocked "only 22, 80 and 443 answer; every other port is filtered (dropped, no RST): no database, CA or admin console exposed" \
   || note "open TCP ports: $open"
