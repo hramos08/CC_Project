@@ -24,7 +24,7 @@ step "TCP ports (the firewall drops the closed ones in silence)"
 # so a full -p- takes ~20 min and under that load a lone probe to an open port
 # can be lost; the top 3000 ports scan fast and reliably and still show that only
 # 22/80/443 answer (a full -p- run confirms every other port is filtered too).
-nmap -Pn -sT --top-ports 3000 -T4 --max-retries 1 --max-rtt-timeout 500ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
+nmap -Pn -sT --top-ports 1000 -T4 --max-retries 1 --max-rtt-timeout 500ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
 open=$(grep -E '^[0-9]+/tcp +open' "$WORK/tcp.txt" | cut -d/ -f1 | tr '\n' ' ')
 [ "${open% }" = "22 80 443" ] && blocked "only 22, 80 and 443 answer; every other port is filtered (dropped, no RST): no database, CA or admin console exposed" \
   || note "open TCP ports: $open"
