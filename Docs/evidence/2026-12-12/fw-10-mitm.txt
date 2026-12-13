@@ -1,0 +1,66 @@
+==================================================================
+== Firewall VM view of 172.16.164.1  (2026-12-12 17:52:22 WET)
+==================================================================
+
+--- Fail2ban jails
+cc-app-login: failed now: 0 failed total: 0 banned now: 0 banned total: 0 banned: 
+cc-nginx-login-limit: failed now: 0 failed total: 0 banned now: 0 banned total: 0 banned: 
+cc-nginx-modsecurity: failed now: 1 failed total: 6 banned now: 1 banned total: 1 banned: 172.16.164.1
+cc-sshd: failed now: 1 failed total: 3 banned now: 0 banned total: 3 banned: 
+
+--- Fail2ban log (this address)
+2026-12-11 18:50:29,399 fail2ban.filter         [431863]: INFO    [cc-sshd] Found 172.16.164.1 - 2026-12-11 18:50:29
+2026-12-11 18:50:29,399 fail2ban.filter         [431863]: INFO    [cc-sshd] Found 172.16.164.1 - 2026-12-11 18:50:29
+2026-12-12 17:46:43,127 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,140 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,140 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,140 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,153 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,157 fail2ban.filter         [431863]: INFO    [cc-nginx-modsecurity] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,466 fail2ban.filter         [431863]: INFO    [cc-sshd] Found 172.16.164.1 - 2026-12-12 17:46:43
+2026-12-12 17:46:43,943 fail2ban.actions        [431863]: NOTICE  [cc-nginx-modsecurity] Ban 172.16.164.1
+
+--- nftables ban table (inet f2b-table)
+	set addr-set-cc-sshd {
+	set addr-set-cc-nginx-modsecurity {
+		elements = { 172.16.164.1 }
+		type filter hook forward priority filter - 1; policy accept;
+		meta l4proto tcp ip saddr @addr-set-cc-sshd drop
+		meta l4proto tcp ip saddr @addr-set-cc-nginx-modsecurity drop
+
+--- What the services reported about 172.16.164.1 (received over RELP/TLS)
+[/var/log/cc/10.20.0.10/app.log] 41 lines; last 6:
+  2026-12-11T19:18:09.168370+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=x reason=csrf
+  2026-12-11T19:18:09.181417+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=x reason=csrf
+  2026-12-11T19:18:09.193703+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=x reason=csrf
+  2026-12-11T19:18:09.207734+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=x reason=csrf
+  2026-12-11T19:20:41.053422+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=perf-nobody reason=user
+  2026-12-11T19:20:42.226153+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=perf-nobody reason=user
+[/var/log/cc/10.20.0.10/nginx.log] 671 lines; last 6:
+  2026-12-12T17:46:43.153636+00:00 dmz nginx: {"transaction":{"client_ip":"172.16.164.1","time_stamp":"Sat Dec 12 17:46:43 2026","server_id":"25560f4509dbdf4a3e62a429e4618fe4cd7dd24a","client_port":51927,"host_ip":"10.20.0
+  2026-12-12T17:46:43.153742+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:46:43 +0000] "GET /evox/about HTTP/1.1" 403 146 "Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)" TLSv1.3 TLS_AES
+  2026-12-12T17:46:43.156253+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:46:43 +0000] "GET /HNAP1 HTTP/1.1" 301 162 "Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)" - - - rt=0.000
+  2026-12-12T17:46:43.156983+00:00 dmz nginx: 2026/12/12 17:46:43 [error] 912#912: *1910 [client 172.16.164.1] ModSecurity: Access denied with code 403 (phase 1). Matched "Operator `Rx' with parameter `(?i)^(?:UserA|user-a
+  2026-12-12T17:46:43.157224+00:00 dmz nginx: {"transaction":{"client_ip":"172.16.164.1","time_stamp":"Sat Dec 12 17:46:43 2026","server_id":"25560f4509dbdf4a3e62a429e4618fe4cd7dd24a","client_port":51929,"host_ip":"10.20.0
+  2026-12-12T17:46:43.158899+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:46:43 +0000] "GET /HNAP1 HTTP/1.1" 403 146 "Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)" TLSv1.3 TLS_AES_256_
+[/var/log/cc/10.30.0.10/sshd-session.log] 694 lines; last 6:
+  2026-12-12T17:46:43.150605+00:00 internal sshd-session: Unable to negotiate with 172.16.164.1 port 51918: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1 [preauth]
+  2026-12-12T17:46:43.159316+00:00 internal sshd-session: Connection from 172.16.164.1 port 51930 on 10.30.0.10 port 22 rdomain ""
+  2026-12-12T17:46:43.202073+00:00 internal sshd-session: Unable to negotiate with 172.16.164.1 port 51930: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,diffie-hellman-group14-sha1,diffie-
+  2026-12-12T17:46:43.203196+00:00 internal sshd-session: Connection closed by authenticating user admin 172.16.164.1 port 51925 [preauth]
+  2026-12-12T17:46:43.206927+00:00 internal sshd-session: Connection from 172.16.164.1 port 51931 on 10.30.0.10 port 22 rdomain ""
+  2026-12-12T17:46:43.211633+00:00 internal sshd-session: Unable to negotiate with 172.16.164.1 port 51931: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,diffie-hellman-group14-sha1,diffie-
+
+--- Firewall log (drops and SSH rate limit, last 10 min)
+Dec 12 17:48:32 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=32901 PROTO=UDP SPT
+Dec 12 17:49:02 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=61661 PROTO=UDP SPT
+Dec 12 17:49:32 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=25155 PROTO=UDP SPT
+Dec 12 17:50:02 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=46929 PROTO=UDP SPT
+Dec 12 17:50:32 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=45363 PROTO=UDP SPT
+Dec 12 17:51:02 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=56858 PROTO=UDP SPT
+Dec 12 17:51:32 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=20003 PROTO=UDP SPT
+Dec 12 17:52:02 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=16511 PROTO=UDP SPT
+SSH RATE lines: 9
+
+--- Unban
+1

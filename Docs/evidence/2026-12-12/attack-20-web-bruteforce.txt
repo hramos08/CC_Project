@@ -1,0 +1,57 @@
+
+==================================================================
+== Attack 2 - password guessing on the web login (password + TOTP)
+==================================================================
+date      2026-12-12 17:52:47 WET
+attacker  <attacker IP> (Darwin arm64)
+target    172.16.164.143  (443/80 -> DMZ nginx, 22 -> Internal VM sshd)
+
+==================================================================
+== 2a. Dictionary attack that handles the CSRF token (custom, curl)
+==================================================================
+#     t(s)    user     password       HTTP  answer
+1     1       alice    123456         401   Invalid username, password or code.
+2     1       alice    password       401   Invalid username, password or code.
+3     1       alice    admin          401   Invalid username, password or code.
+4     1       alice    qwerty123      401   Invalid username, password or code.
+5     1       alice    Password1!     401   Invalid username, password or code.
+6     1       alice    letmein        401   Invalid username, password or code.
+7     1       alice    <RIGHT pw>     401   Invalid username, password or code.
+8     1       alice    welcome1       401   Invalid username, password or code.
+9     9       alice    iloveyou       000   no answer (connection dropped)
+10    25      alice    admin123       000   no answer (connection dropped)
+11    41      alice    changeme       000   no answer (connection dropped)
+
+guesses sent: 11   401: 8   429: 0   no answer: 3
+[17:53:28 +041s] RESULT  BLOCKED    Fail2ban banned the attacker at guess #9 (9 s): every port of the organization is now unreachable from this address (30 min, doubling)
+answer size: wrong=904 right=904
+[17:53:28 +041s] RESULT  BLOCKED    the right password without the TOTP code: same 401 and same message as a wrong password (no oracle: the attacker cannot tell the password was right)
+[17:53:31 +044s] the lab does not answer on 443/22: this address is banned (after 2a).
+[17:53:31 +044s] On the Firewall VM console run:  sudo infra/attacks/fw-evidence.sh <attacker IP> --unban
+[17:53:31 +044s] Waiting (polling every 10 s, up to 2400 s) ...
+[17:55:52 +185s] reachable again after 110s
+
+==================================================================
+== 2b. hydra https-post-form (does not keep the CSRF token)
+==================================================================
+Hydra v9.9 (c) 2023 by van Hauser/THC & David Maciejak - Please do not use in military or secret service organizations, or for illegal purposes (this is non-binding, these *** ignore laws and ethics anyway).
+[INFORMATION] escape sequence \: detected in module option, no parameter verification is performed.
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "123456" - 1 of 52 [child 0] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "password" - 2 of 52 [child 1] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "admin" - 3 of 52 [child 2] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "qwerty123" - 4 of 52 [child 3] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "Password1!" - 5 of 52 [child 2] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "letmein" - 6 of 52 [child 0] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "alicedbpassword" - 7 of 52 [child 1] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "welcome1" - 8 of 52 [child 3] (0/0)
+[RE-ATTEMPT] target 172.16.164.143 - login "alice" - pass "Password1!" - 8 of 52 [child 2] (0/0)
+[RE-ATTEMPT] target 172.16.164.143 - login "alice" - pass "letmein" - 8 of 52 [child 0] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "iloveyou" - 9 of 52 [child 3] (0/0)
+[RE-ATTEMPT] target 172.16.164.143 - login "alice" - pass "alicedbpassword" - 9 of 52 [child 1] (0/0)
+[STATUS] 9.00 tries/min, 9 tries in 00:01h, 43 to do in 00:05h, 4 active
+[RE-ATTEMPT] target 172.16.164.143 - login "alice" - pass "Password1!" - 9 of 52 [child 2] (0/0)
+[RE-ATTEMPT] target 172.16.164.143 - login "alice" - pass "letmein" - 9 of 52 [child 0] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "admin123" - 10 of 52 [child 3] (0/0)
+[ATTEMPT] target 172.16.164.143 - login "alice" - pass "changeme" - 11 of 52 [child 1] (0/0)
+The session file ./hydra.restore was written. Type "hydra -R" to resume session.
+[17:57:25 +278s] RESULT  BLOCKED    hydra: every request was refused as a CSRF failure (403), logged as LOGIN FAIL reason=csrf, and Fail2ban banned it after 3 (hydra exit 124: then only timeouts)

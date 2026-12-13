@@ -1,0 +1,47 @@
+
+==================================================================
+== Attack 1 - man-in-the-middle (rogue HTTPS and SSH servers)
+==================================================================
+date      2026-12-12 17:49:03 WET
+attacker  <attacker IP> (Darwin arm64)
+target    172.16.164.143  (443/80 -> DMZ nginx, 22 -> Internal VM sshd)
+
+==================================================================
+== 1a. HTTPS
+==================================================================
+
+--- Attacker: forge the server certificates
+real CA subject: C=PT,O=CC Lab,CN=CC Root CA   (copied into the fake CA)
+fake CA:    subject=CN=CC Root CA, O=CC Lab, C=PT sha256 Fingerprint=4D:1A:F8:1A:85:0B:75:AF:BA:9B:5D:41:26:E8:7E:B2:A4:F4:F4:ED:04:EC:6B:B9:C5:A8:D1:0A:97:AB:27:E4 
+real CA:    subject=CN=CC Root CA, O=CC Lab, C=PT sha256 Fingerprint=8C:AF:14:E5:78:72:4D:E8:B0:C3:D0:16:F1:67:D0:14:2F:7D:64:C7:47:82:D6:68:F6:9D:A3:1A:32:55:C6:F8 
+
+--- Victim with the CC Root CA (the organization's clients)
+[17:49:05 +002s] RESULT  BLOCKED    fake CA with the same name as the CC Root CA: curl exit 35 (LibreSSL/3.3.6: error:0DFFF006:asn1 encoding routines:CRYPTO_internal:EVP lib)
+[17:49:05 +002s] RESULT  BLOCKED    self-signed certificate for www.cc.local: curl exit 60 (SSL certificate problem: self signed certificate)
+
+--- Victim with only the public trust store (a browser that never installed the CC Root CA)
+[17:49:05 +002s] RESULT  BLOCKED    fake CA, system trust store: curl exit 60 (SSL certificate problem: unable to get local issuer certificate)
+
+--- Careless victim that ignores certificate errors (curl -k / clicking 'Proceed anyway')
+[17:49:05 +002s] RESULT  SUCCEEDED  fake CA, verification disabled: the client accepted the rogue server (the attacker reads the request)
+
+--- SSL stripping: does the real site ever serve content over plain HTTP?
+http://www.cc.local/login -> 000 
+[17:49:13 +010s] NOTE    the real site does not answer (banned?): SSL stripping checks skipped
+
+==================================================================
+== 1b. SSH
+==================================================================
+
+--- Real server: host certificate
+[17:49:18 +015s] NOTE    could not read the real host certificate (banned?)
+
+--- Attacker: rogue sshd on 127.0.0.1:12222
+rogue host key: 256 SHA256:LBPLXmF+UZlwTzcyVx34zJS/V3bBmum83/5J1PSHRso rogue (ED25519)
+[17:49:19 +016s] RESULT  BLOCKED    victim with the pinned host CA vs rogue plain host key: No ED25519 host key is known for ssh.cc.local and you have requested strict checking. Host key verification failed. 
+rogue host certificate signed by: 256 SHA256:fOoa9exf4B4uX4TRYelTHyKk7vxK5d3KfnTAKmiGnbc fake-host-ca (ED25519)
+[17:49:21 +018s] RESULT  BLOCKED    victim with the pinned host CA vs rogue certificate from a fake host CA: No ED25519 host key is known for ssh.cc.local and you have requested strict checking. Host key verification failed. 
+
+--- Contrast: a client that trusts on first use (empty known_hosts, accept-new)
+[17:49:21 +018s] RESULT  SUCCEEDED  TOFU victim, first connection: host key accepted, the session was set up with the rogue server (Warning: Permanently added 'ssh.cc.local' (ED25519) to the list of known hosts. admin@127.0.0.1: Permission denied (publickey,password,keyboard-interactive). )
+[17:49:21 +018s] NOTE    even when the victim accepts the rogue server, public-key authentication cannot be relayed to the real sshd: the signature covers the session ID of the rogue connection

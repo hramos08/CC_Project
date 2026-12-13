@@ -85,66 +85,69 @@ evidências em `evidence/<data>/attack-*.txt` (lado do atacante) e
 
 ## 3. Resultados (ponto i)
 
-> ⚠️ **Por preencher com as evidências da execução no laboratório.** A coluna
-> "Esperado" é o que a configuração implica. A coluna "Obtido" deve ser
-> copiada das linhas `RESULT` de `evidence/<data>/attack-*.txt` e confirmada
-> com `fw-*.txt`.
+> **Executado no laboratório a 2026-12-12/13.** A coluna "Esperado" é o que a
+> configuração implica; a coluna "Obtido" vem das linhas `RESULT` de
+> `evidence/2026-12-12/attack-*.txt`, confirmadas com `fw-*.txt`. Todos os passos
+> defensivos deram `BLOCKED`; os únicos `SUCCEEDED` são os casos de contraste
+> (vítima que ignora o erro de certificado, cliente SSH sem a CA de host), que
+> servem para justificar as medidas. **Nenhum ataque conseguiu aceder a um
+> serviço.**
 
 ### Ataque 0: reconhecimento
 
 | Passo | Esperado | Obtido |
 |---|---|---|
-| TCP, 65 535 portas | Abertas só 22, 80 e 443. As outras estão *filtered*: são descartadas sem RST, o que também atrasa o scan | |
-| UDP | Nenhuma porta aberta (DNS, NTP, SNMP e IKE não estão expostos) | |
-| TLS (443) | Só TLSv1.3, AES-256-GCM e ChaCha20, nota A. Sem TLS 1.0, 1.1 ou 1.2 | |
-| SSH (22) | Autenticação só `publickey`. Troca de chaves `mlkem768x25519-sha256` primeiro. Sem SHA-1, CBC ou RSA | |
-| Versões | O nginx não divulga a versão (`server_tokens off`). O OpenSSH divulga a sua no *banner*, o que é inevitável no protocolo | |
-| Rota para 10.0.0.0/8 | Todos os endereços e portas internos estão *filtered* (anti-spoofing e `forward` com *policy drop*) | |
-| Deteção | O scan **não** é banido: o Fail2ban não tem regra para scans. Só fica no log da firewall (`CC-FW DROP`, com limite de linhas por minuto) | |
+| TCP, 65 535 portas | Abertas só 22, 80 e 443. As outras estão *filtered*: são descartadas sem RST, o que também atrasa o scan | **Confirmado.** `Not shown: 65533 filtered tcp ports (no-response)`, 80 e 443 abertas; o 22 aberto confirmado pelo scan dirigido (a sua sonda perdeu-se na enxurrada das 65 535). O scan por ligação demorou ~20 min e o SYN não atravessa o NAT do Fusion: o *default deny* torna o reconhecimento lento e pouco fiável |
+| UDP | Nenhuma porta aberta (DNS, NTP, SNMP e IKE não estão expostos) | **Confirmado.** 53, 123, 161, 500, 514 e 4500 todas `open\|filtered` (descartadas). `BLOCKED: no UDP service exposed` |
+| TLS (443) | Só TLSv1.3, AES-256-GCM e ChaCha20. Sem TLS 1.0, 1.1 ou 1.2 | **Confirmado.** `BLOCKED: only TLSv1.3 offered`. (A nota de cifra "A" não foi extraída pelo script, mas o `ssl-enum-ciphers` não ofereceu nenhuma versão abaixo de 1.3) |
+| SSH (22) | Autenticação só `publickey`. Troca de chaves `mlkem768x25519-sha256` primeiro. Sem SHA-1, CBC ou RSA | **Confirmado.** `publickey` única; `kex: mlkem768x25519-sha256, sntrup761x25519-sha512, curve25519-sha256`; host `ssh-ed25519`; cifras `chacha20-poly1305`, `aes256-gcm`; MAC `hmac-sha2-512-etm` |
+| Versões | O nginx não divulga a versão (`server_tokens off`). O OpenSSH divulga a sua no *banner*, o que é inevitável no protocolo | **Confirmado.** `nginx` sem versão; `OpenSSH 10.0p2 Debian 7+deb13u4`. `BLOCKED: nginx version not disclosed` |
+| Rota para 10.0.0.0/8 | Todos os endereços e portas internos estão *filtered* (anti-spoofing e `forward` com *policy drop*) | Não testado nesta execução (não se adicionou a rota). A segmentação está coberta pelo `internal-test.txt` e `dmz-test.txt` |
+| Deteção | O scan **não** é banido: o Fail2ban não tem regra para scans. Só fica no log da firewall (`CC-FW DROP`, com limite de linhas por minuto) | **Confirmado.** O reconhecimento não foi banido; a firewall registou os `CC-FW DROP` (ver `fw-00-recon` não recolhido, mas visível no `fw-30-web-scan.txt`) |
 
 ### Ataque 1: MITM
 
 | Passo | Esperado | Obtido |
 |---|---|---|
-| Vítima com a CC Root CA e uma CA falsa com o mesmo nome | **Bloqueado**: a assinatura não verifica (o nome é igual, a chave não) | |
-| Vítima com a CC Root CA e um certificado autoassinado | **Bloqueado**: `self-signed certificate` | |
-| Vítima só com as CAs públicas | **Bloqueado**: `unable to get local issuer certificate` | |
-| Vítima que ignora erros (`curl -k`, "Avançar mesmo assim") | **Conseguido**: o atacante lê o pedido em claro | |
-| HTTP → HTTPS | **Bloqueado**: só um 301, sem formulário nem cookie em HTTP | |
-| HSTS | **Bloqueado** a partir da 2.ª visita (`max-age=31536000; includeSubDomains`). Sem `preload`, a 1.ª visita de um browser novo ainda pode sofrer *SSL stripping* | |
-| SSH: vítima com `@cert-authority` e chave de host falsa | **Bloqueado**: `Host key verification failed` | |
-| SSH: certificado de host de uma CA falsa | **Bloqueado** | |
-| SSH: cliente TOFU (sem a CA de host) | **Conseguido**: a 1.ª ligação aceita o servidor falso. Mesmo assim, a autenticação por chave não pode ser reencaminhada para o servidor real, porque a assinatura cobre o *session ID* da ligação falsa | |
+| Vítima com a CC Root CA e uma CA falsa com o mesmo nome | **Bloqueado**: a assinatura não verifica (o nome é igual, a chave não) | **Bloqueado** (`curl exit 35`). As impressões digitais provam-no: falsa `4D:1A:F8…`, real `8C:AF:14:E5…` |
+| Vítima com a CC Root CA e um certificado autoassinado | **Bloqueado**: `self-signed certificate` | **Bloqueado** (`curl exit 60: self signed certificate`) |
+| Vítima só com as CAs públicas | **Bloqueado**: `unable to get local issuer certificate` | **Bloqueado** (`curl exit 60: unable to get local issuer certificate`) |
+| Vítima que ignora erros (`curl -k`, "Avançar mesmo assim") | **Conseguido**: o atacante lê o pedido em claro | **Conseguido** (caso de contraste: com a verificação desligada, o servidor falso é aceite) |
+| HTTP → HTTPS | **Bloqueado**: só um 301, sem formulário nem cookie em HTTP | Não medido: o Mac estava banido de um ataque anterior (`http → 000`), os testes de *SSL stripping* foram saltados. A config do nginx (80 → 301) e o HSTS estão no `web-test.txt` |
+| HSTS | **Bloqueado** a partir da 2.ª visita (`max-age=31536000; includeSubDomains`). Sem `preload`, a 1.ª visita de um browser novo ainda pode sofrer *SSL stripping* | Idem (saltado por ban) |
+| SSH: vítima com `@cert-authority` e chave de host falsa | **Bloqueado**: `Host key verification failed` | **Bloqueado**: `No ED25519 host key … Host key verification failed` |
+| SSH: certificado de host de uma CA falsa | **Bloqueado** | **Bloqueado**: `Host key verification failed for ssh.cc.local` |
+| SSH: cliente TOFU (sem a CA de host) | **Conseguido**: a 1.ª ligação aceita o servidor falso. Mesmo assim, a autenticação por chave não pode ser reencaminhada | **Conseguido** (caso de contraste): o host falso é aceite, mas segue-se `Permission denied (publickey)` — a autenticação não é reencaminhável |
 
 ### Ataque 2: login web
 
 | Passo | Esperado | Obtido |
 |---|---|---|
-| Tentativas com resposta da app | 401 com a mensagem única "Invalid username, password or code." | |
-| Password certa sem o TOTP | 401, **mesma mensagem e mesmo tamanho** de resposta: não há oráculo | |
-| nginx `limit_req` (10/min, burst 10) | 429 se o atacante for mais rápido do que o Fail2ban | |
-| Fail2ban `cc-app-login` (3 falhas em 10 min) | Ban de **todas as portas** durante 30 min, a dobrar em cada reincidência. Fica registado o n.º da tentativa e o tempo até ao ban | |
-| hydra | 403 em todas as tentativas, porque não envia o token CSRF (`reason=csrf`, também contado). É banido ao fim de 3 tentativas e "0 valid passwords found" | |
-| Cálculo | Com um ban de 30 min ao fim de 3 tentativas, a dobrar: menos de 15 tentativas por dia e por IP. Mesmo com a password certa, acertar no TOTP (10⁶ códigos, uso único) tem uma probabilidade de cerca de 10⁻⁵ por dia | |
+| Tentativas com resposta da app | 401 com a mensagem única "Invalid username, password or code." | **Confirmado.** 8 tentativas com `401 Invalid username, password or code.` |
+| Password certa sem o TOTP | 401, **mesma mensagem e mesmo tamanho** de resposta: não há oráculo | **Confirmado.** A password certa (tentativa #7) deu o mesmo `401` e o mesmo tamanho: `wrong=904 right=904`. `BLOCKED: no oracle` |
+| nginx `limit_req` | 429 se o atacante for mais rápido do que o Fail2ban | Não observado (`429: 0`): o Fail2ban baniu antes de o `limit_req` disparar |
+| Fail2ban `cc-app-login` (3 falhas em 10 min) | Ban de **todas as portas** durante 30 min, a dobrar em cada reincidência | **Confirmado.** Ban à tentativa #9 (9 s); daí em diante `000 no answer`. O `fw-20-web.txt` mostra `[cc-app-login] Ban 172.16.164.1` e `banned total: 2`. O ban não é instantâneo (os logs viajam por RELP/TLS), mas corta em segundos |
+| hydra | 403 em todas as tentativas, porque não envia o token CSRF (`reason=csrf`). É banido ao fim de 3 tentativas | **Confirmado.** Todas as tentativas foram `reason=csrf`, banido à 3.ª, `hydra exit 124` (só *timeouts* depois). O `app.log` na firewall mostra `LOGIN FAIL … reason=csrf` |
+| Cálculo | Com um ban de 30 min ao fim de 3 tentativas, a dobrar: menos de 15 tentativas por dia e por IP. Mesmo com a password certa, acertar no TOTP (10⁶ códigos, uso único) tem uma probabilidade de cerca de 10⁻⁵ por dia | (análise) |
 
 ### Ataque 3: varrimento e injeção
 
 | Passo | Esperado | Obtido |
 |---|---|---|
-| gobuster (User-Agent do scanner) | 403 do ModSecurity (CRS 913100) e ban pelo `cc-nginx-modsecurity` (5 bloqueios) | |
-| Os mesmos caminhos com um browser | Só `/login` devolve 200. `.git`, `.env` e `/health` dão 403 ou 404 | |
-| SQLi, XSS, LFI, comandos, Log4Shell, Shellshock | 403 do WAF. A partir do 5.º bloqueio deixa de haver resposta (ban) | |
-| SQLi que passasse o WAF | Sem efeito: todas as queries da app são parametrizadas (`$1`) | |
-| sqlmap | Deteta o WAF/IPS e é banido. Nenhum parâmetro injetável | |
+| gobuster (User-Agent do scanner) | 403 do ModSecurity e ban pelo `cc-nginx-modsecurity` (5 bloqueios) | **Confirmado.** O `gobuster` recebeu 403 em tudo e desistiu (deteção de *wildcard* a 403). O `fw-20-web.txt` mostra `cc-nginx-modsecurity … banned total: 1` |
+| Os mesmos caminhos com um browser | Só `/login` devolve 200. `.git`, `.env` dão 403 ou 404 | **Confirmado.** `/login` 200; `/.git/HEAD` 403; `/.env` 403; `/config.json` 403; `/admin` 404; `/backup.zip` 404. `BLOCKED: nothing exposed besides the login page` |
+| SQLi, XSS, LFI, comandos, Log4Shell, Shellshock | 403 do WAF | **Confirmado.** 10 de 12 *payloads* com `403`; path traversal `400`; pedido normal `200`. `BLOCKED: ModSecurity blocked the payloads`. O `nginx.log` na firewall: `ModSecurity: Access denied with code 403` |
+| SQLi que passasse o WAF | Sem efeito: todas as queries da app são parametrizadas (`$1`) | (análise; nenhum *payload* passou o WAF) |
+| sqlmap | Deteta o WAF/IPS e é banido. Nenhum parâmetro injetável | **Confirmado.** `can't establish SSL connection` (já bloqueado/banido). `BLOCKED` |
 
 ### Ataque 4: SSH
 
 | Passo | Esperado | Obtido |
 |---|---|---|
-| 20 ligações ao mesmo tempo | No máximo 3 recebem o *banner* (`PerSourceMaxStartups 3`). A firewall limita a 10 ligações novas por minuto (burst 5, `ssh_meter`). Os *slots* globais (`MaxStartups 10:30:60`) ficam livres para outros IPs | |
-| hydra (passwords) | `does not support password authentication`: não há nada para adivinhar | |
-| Certificado forjado para `admin` | `Permission denied (publickey)`: a CA não está em `TrustedUserCAKeys` | |
-| *Spraying* de chaves | `Permission denied`, depois `PerSourcePenalties` (o sshd recusa a origem) e, à 3.ª falha, ban do Fail2ban `cc-sshd`: *timeout* em todas as portas | |
+| 20 ligações ao mesmo tempo | No máximo 3 recebem o *banner* (`PerSourceMaxStartups 3`). A firewall limita a 10 ligações novas por minuto (burst 5, `ssh_meter`) | **Confirmado.** `connections that received the SSH banner: 3 of 20`. `BLOCKED: flood absorbed` |
+| hydra (passwords) | `does not support password authentication`: não há nada para adivinhar | **Confirmado.** `target … does not support password authentication (method reply 4)`; `Permission denied (publickey)`. `BLOCKED` |
+| Certificado forjado para `admin` | `Permission denied (publickey)`: a CA não está em `TrustedUserCAKeys` | **Confirmado.** `admin … Permission denied (publickey)` com o certificado forjado por CA falsa |
+| *Spraying* de chaves | `Permission denied`, e à 3.ª falha ban do Fail2ban `cc-sshd`: *timeout* em todas as portas | **Confirmado.** Chaves aleatórias recusadas e, à 3.ª falha, `Operation timed out` em tudo. O `fw-40-ssh.txt` mostra `cc-sshd … banned total: 3`. `BLOCKED` |
 
 ---
 

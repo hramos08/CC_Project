@@ -1,0 +1,67 @@
+==================================================================
+== Firewall VM view of 172.16.164.1  (2026-12-12 23:55:39 WET)
+==================================================================
+
+--- Fail2ban jails
+cc-app-login: failed now: 0 failed total: 12 banned now: 0 banned total: 2 banned: 
+cc-nginx-login-limit: failed now: 0 failed total: 0 banned now: 0 banned total: 0 banned: 
+cc-nginx-modsecurity: failed now: 0 failed total: 6 banned now: 0 banned total: 1 banned: 
+cc-sshd: failed now: 0 failed total: 3 banned now: 0 banned total: 3 banned: 
+
+--- Fail2ban log (this address)
+2026-12-12 17:52:48,086 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,176 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,270 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,369 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,471 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,560 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,657 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:52:48
+2026-12-12 17:52:48,665 fail2ban.actions        [431863]: NOTICE  [cc-app-login] Ban 172.16.164.1
+2026-12-12 17:55:48,719 fail2ban.actions        [431863]: NOTICE  [cc-app-login] Unban 172.16.164.1
+2026-12-12 17:55:54,719 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:55:54
+2026-12-12 17:55:54,719 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:55:54
+2026-12-12 17:55:54,721 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:55:54
+2026-12-12 17:55:54,722 fail2ban.filter         [431863]: INFO    [cc-app-login] Found 172.16.164.1 - 2026-12-12 17:55:54
+2026-12-12 17:55:55,045 fail2ban.actions        [431863]: NOTICE  [cc-app-login] Ban 172.16.164.1
+2026-12-12 20:04:17,222 fail2ban.actions        [431863]: NOTICE  [cc-app-login] Unban 172.16.164.1
+
+--- nftables ban table (inet f2b-table)
+	set addr-set-cc-sshd {
+	set addr-set-cc-nginx-modsecurity {
+	set addr-set-cc-app-login {
+		type filter hook forward priority filter - 1; policy accept;
+		meta l4proto tcp ip saddr @addr-set-cc-sshd drop
+		meta l4proto tcp ip saddr @addr-set-cc-nginx-modsecurity drop
+		meta l4proto tcp ip saddr @addr-set-cc-app-login drop
+
+--- What the services reported about 172.16.164.1 (received over RELP/TLS)
+[/var/log/cc/10.20.0.10/app.log] 53 lines; last 6:
+  2026-12-12T17:52:48.559599+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=totp
+  2026-12-12T17:52:48.656312+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=password
+  2026-12-12T17:55:54.718388+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=csrf
+  2026-12-12T17:55:54.719347+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=csrf
+  2026-12-12T17:55:54.721642+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=csrf
+  2026-12-12T17:55:54.722777+00:00 dmz app: LOGIN FAIL ip=172.16.164.1 user=alice reason=csrf
+[/var/log/cc/10.20.0.10/nginx.log] 708 lines; last 6:
+  2026-12-12T17:55:54.824222+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:55:54 +0000] "POST /login HTTP/1.0" 403 904 "Mozilla/5.0 (Hydra)" TLSv1.3 TLS_AES_256_GCM_SHA384 X25519MLKEM768 rt=0.106
+  2026-12-12T17:55:54.824650+00:00 dmz nginx: {"transaction":{"client_ip":"172.16.164.1","time_stamp":"Sat Dec 12 17:55:54 2026","server_id":"25560f4509dbdf4a3e62a429e4618fe4cd7dd24a","client_port":52036,"host_ip":"10.20.0
+  2026-12-12T17:55:54.824695+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:55:54 +0000] "POST /login HTTP/1.0" 403 904 "Mozilla/5.0 (Hydra)" TLSv1.3 TLS_AES_256_GCM_SHA384 X25519MLKEM768 rt=0.108
+  2026-12-12T17:55:54.824709+00:00 dmz nginx: {"transaction":{"client_ip":"172.16.164.1","time_stamp":"Sat Dec 12 17:55:54 2026","server_id":"25560f4509dbdf4a3e62a429e4618fe4cd7dd24a","client_port":52034,"host_ip":"10.20.0
+  2026-12-12T17:55:54.825612+00:00 dmz nginx: 172.16.164.1 - [12/Dec/2026:17:55:54 +0000] "POST /login HTTP/1.0" 403 904 "Mozilla/5.0 (Hydra)" TLSv1.3 TLS_AES_256_GCM_SHA384 X25519MLKEM768 rt=0.105
+  2026-12-12T17:55:54.825899+00:00 dmz nginx: {"transaction":{"client_ip":"172.16.164.1","time_stamp":"Sat Dec 12 17:55:54 2026","server_id":"25560f4509dbdf4a3e62a429e4618fe4cd7dd24a","client_port":52037,"host_ip":"10.20.0
+[/var/log/cc/10.30.0.10/sshd-session.log] 699 lines; last 6:
+  2026-12-12T17:46:43.211633+00:00 internal sshd-session: Unable to negotiate with 172.16.164.1 port 51931: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,diffie-hellman-group14-sha1,diffie-
+  2026-12-12T17:52:47.839985+00:00 internal sshd-session: Connection from 172.16.164.1 port 51984 on 10.30.0.10 port 22 rdomain ""
+  2026-12-12T17:52:47.841254+00:00 internal sshd-session: Connection closed by 172.16.164.1 port 51984
+  2026-12-12T17:55:52.234560+00:00 internal sshd-session: Connection from 172.16.164.1 port 52029 on 10.30.0.10 port 22 rdomain ""
+  2026-12-12T17:55:52.235651+00:00 internal sshd-session: Connection closed by 172.16.164.1 port 52029
+  2026-12-12T21:22:22.326337+00:00 internal sshd-session: Timeout, client not responding from user admin 172.16.164.1 port 53469
+
+--- Firewall log (drops and SSH rate limit, last 10 min)
+Dec 12 23:54:21 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=46906 PROTO=UDP SPT
+Dec 12 23:54:51 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=43198 PROTO=UDP SPT
+Dec 12 23:55:31 firewall kernel: CC-FW DROP in: IN=enp2s0 OUT= MAC=ff:ff:ff:ff:ff:ff:86:2f:57:c3:83:65:08:00 SRC=172.16.164.1 DST=172.16.164.255 LEN=72 TOS=0x00 PREC=0x00 TTL=64 ID=42027 PROTO=UDP SPT
+SSH RATE lines: 0
+
+--- Unban
+0

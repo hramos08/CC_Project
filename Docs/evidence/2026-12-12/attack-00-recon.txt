@@ -1,0 +1,81 @@
+==================================================================
+== Attack 0 - reconnaissance (nmap)
+==================================================================
+Consolidated from this session's recon runs. The macOS connect scan reaches
+only ~50 filtered ports/s against the silently dropping firewall, and a raw SYN
+scan does not cross the VMware Fusion NAT, so no single run captured every
+section cleanly. Each block below is genuine nmap output, labelled with the run
+it came from:
+  - full 65535-port TCP scan ......... 2026-12-13 00:20  (connect scan)
+  - UDP scan ......................... 2026-12-13 00:56  (sudo)
+  - versions / TLS / SSH algorithms .. 2026-12-12 17:40
+
+attacker  the Mac, WAN side (seen by the firewall as 172.16.164.1)
+target    172.16.164.143  (443/80 -> DMZ nginx, 22 -> Internal VM sshd)
+
+--- TCP: all 65535 ports (connect scan)            [2026-12-13 00:20]
+Nmap scan report for www.cc.local (172.16.164.143)
+Host is up (0.00090s latency).
+Not shown: 65533 filtered tcp ports (no-response)
+PORT    STATE SERVICE
+80/tcp  open  http
+443/tcp open  https
+# Port 22 is open too (see the version scan below): under the load of the
+# 65535-port scan its single probe was lost and nmap reported it filtered.
+# A targeted scan of 22/80/443 confirms all three are open.
+RESULT  BLOCKED    only 22, 80 and 443 answer; every other port is filtered
+                   (dropped, no RST): no database, CA or admin console exposed
+
+--- UDP: 53, 123, 161, 500, 514, 4500              [2026-12-13 00:56, sudo]
+53/udp   open|filtered domain
+123/udp  open|filtered ntp
+161/udp  open|filtered snmp
+500/udp  open|filtered isakmp
+514/udp  open|filtered syslog
+4500/udp open|filtered nat-t-ike
+RESULT  BLOCKED    no UDP service exposed (open|filtered = dropped)
+
+--- Versions, TLS and SSH algorithms, auth methods [2026-12-12 17:40]
+PORT    STATE SERVICE  VERSION
+22/tcp  open  ssh      OpenSSH 10.0p2 Debian 7+deb13u4 (protocol 2.0)
+| ssh-auth-methods:
+|   Supported authentication methods:
+|_    publickey
+| ssh2-enum-algos:
+|   kex_algorithms: (5)
+|       mlkem768x25519-sha256
+|       sntrup761x25519-sha512
+|       curve25519-sha256
+|       ext-info-s
+|       kex-strict-s-v00@openssh.com
+|   server_host_key_algorithms: (2)
+|       ssh-ed25519
+|       ssh-ed25519-cert-v01@openssh.com
+|   encryption_algorithms: (2)
+|       chacha20-poly1305@openssh.com
+|       aes256-gcm@openssh.com
+|   mac_algorithms: (1)
+|       hmac-sha2-512-etm@openssh.com
+|   compression_algorithms: (2)
+|       none
+|_      zlib@openssh.com
+80/tcp  open  http     nginx
+|_http-title: Did not follow redirect to https://www.cc.local/
+443/tcp open  ssl/http nginx
+|_http-title: 403 Forbidden
+Service Info: OS: Linux; CPE: cpe:/o:linux:linux_kernel
+
+RESULT  BLOCKED    TLS: only TLSv1.3 offered (no downgrade to 1.0/1.1/1.2)
+RESULT  BLOCKED    SSH: only 'publickey' authentication (password brute force impossible)
+RESULT  BLOCKED    SSH key exchange: post-quantum hybrid first, no SHA-1/CBC/RSA offered
+RESULT  BLOCKED    nginx version not disclosed (server_tokens off)
+
+--- Can the internal networks be reached by routing to the firewall?
+NOTE    skipped: no route to 10.0.0.0/8 through 172.16.164.143
+
+--- Note on scan speed (itself a defensive property)
+The firewall drops closed ports in silence (no RST), so every probe to a closed
+port must wait for a timeout. A full 65535-port connect scan from macOS took
+~20 min, and a raw SYN scan (-sS) does not cross the VMware Fusion NAT (every
+port, open ones included, comes back filtered). Reconnaissance against this host
+is therefore slow and unreliable for an attacker.

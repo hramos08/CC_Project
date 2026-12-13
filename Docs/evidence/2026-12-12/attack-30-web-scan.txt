@@ -1,0 +1,53 @@
+
+==================================================================
+== Attack 3 - content discovery and injection against the web application
+==================================================================
+date      2026-12-12 23:55:51 WET
+attacker  <attacker IP> (Darwin arm64)
+target    172.16.164.143  (443/80 -> DMZ nginx, 22 -> Internal VM sshd)
+
+==================================================================
+== 3a. Content discovery (gobuster)
+==================================================================
+2026/12/12 23:55:52 the server returns a status code that matches the provided options for non existing urls. https://172.16.164.143:443/4a5c36e8-1912-4db4-9e2d-bd0a0ecbb970 => 403 (Length: 146). Please exclude the response length or the status code or set the wildcard option.. To continue please exclude the status code or the length
+(Status 403 = ModSecurity: gobuster is a known scanner User-Agent)
+
+--- The same paths with a browser User-Agent
+  /admin           404
+  /login           200
+  /.git/HEAD       403
+  /.env            403
+  /config.json     403
+  /backup.zip      404
+  /db.sql          000
+[23:56:00 +009s] NOTE    no answer: banned
+[23:56:00 +009s] RESULT  BLOCKED    nothing exposed besides the login page (no .git, .env, backups, admin consoles; /health is internal only)
+[23:56:03 +012s] the lab does not answer on 443/22: this address is banned (after 3a).
+[23:56:03 +012s] On the Firewall VM console run:  sudo infra/attacks/fw-evidence.sh <attacker IP> --unban
+[23:56:03 +012s] Waiting (polling every 10 s, up to 2400 s) ...
+[23:58:11 +140s] reachable again after 100s
+
+==================================================================
+== 3b. Injection payloads (browser User-Agent)
+==================================================================
+  SQLi tautology (query)               HTTP 403
+  SQLi UNION (query)                   HTTP 403
+  SQLi time-based (pg_sleep)           HTTP 403
+  SQLi in the login username           HTTP 403
+  XSS reflected                        HTTP 403
+  XSS event handler                    HTTP 403
+  Path traversal                       HTTP 400
+  LFI encoded                          HTTP 403
+  OS command injection                 HTTP 403
+  Log4Shell (JNDI) in a header         HTTP 403
+  Shellshock in User-Agent             HTTP 403
+  Normal request (control)             HTTP 200
+blocked 403: 10   no answer: 0   of 12
+[23:58:11 +140s] RESULT  BLOCKED    ModSecurity blocked the payloads (403)
+
+==================================================================
+== 3c. sqlmap on the login form
+==================================================================
+[23:58:13] [INFO] testing connection to the target URL
+[00:00:13] [CRITICAL] can't establish SSL connection
+[00:00:16 +265s] RESULT  BLOCKED    sqlmap: detected as WAF-protected and banned

@@ -1,0 +1,52 @@
+
+==================================================================
+== Attack 4 - SSH: connection flood, password and key brute force
+==================================================================
+date      2026-12-13 00:00:16 WET
+attacker  <attacker IP> (Darwin arm64)
+target    172.16.164.143  (443/80 -> DMZ nginx, 22 -> Internal VM sshd)
+[00:00:19 +003s] the lab does not answer on 443/22: this address is banned (before the attack).
+[00:00:19 +003s] On the Firewall VM console run:  sudo infra/attacks/fw-evidence.sh <attacker IP> --unban
+[00:00:19 +003s] Waiting (polling every 10 s, up to 2400 s) ...
+[00:01:34 +078s] reachable again after 60s
+
+==================================================================
+== 4a. Connection flood (20 unauthenticated TCP connections at once)
+==================================================================
+connections that received the SSH banner: 3 of 20
+[00:01:43 +087s] RESULT  BLOCKED    flood absorbed: per source, sshd keeps at most 3 connections before authentication (PerSourceMaxStartups) and the firewall accepts 10 new connections/min (burst 5, ssh_meter); the rest are dropped, so other sources keep their slots
+[00:01:43 +087s] waiting 90 s for the firewall meter and sshd penalties of this source to expire
+
+==================================================================
+== 4b. Password brute force (hydra)
+==================================================================
+Hydra v9.9 (c) 2023 by van Hauser/THC & David Maciejak - Please do not use in military or secret service organizations, or for illegal purposes (this is non-binding, these *** ignore laws and ethics anyway).
+Hydra (https://github.com/vanhauser-thc/thc-hydra) starting at 2026-12-13 00:03:14
+[WARNING] Restorefile (ignored ...) from a previous session found, to prevent overwriting, ./hydra.restore
+[ERROR] target ssh://172.16.164.143:22/ does not support password authentication (method reply 4).
+admin@172.16.164.143: Permission denied (publickey).
+[00:03:14 +178s] RESULT  BLOCKED    the server offers only 'publickey': there is no password to guess
+[00:03:14 +178s] waiting 30 s
+
+==================================================================
+== 4c. Spraying keys and a forged certificate (up to 15 attempts)
+==================================================================
+#    t(s)   user     credential                   answer
+1    208    admin    forged cert (fake CA)        admin@172.16.164.143: Permission denied (publickey).
+2    208    root     random ed25519 key           root@172.16.164.143: Permission denied (publickey).
+3    234    admin    random ed25519 key           ssh_dispatch_run_fatal: Connection to 172.16.164.143 port 22: Operation timed out
+4    243    ubuntu   random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+5    251    debian   random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+6    259    administrator random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+7    267    oracle   random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+8    275    test     random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+9    283    user     random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+10   291    git      random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+11   299    postgres random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+12   307    deploy   random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+13   315    backup   random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+14   323    pi       random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+15   331    ec2-user random ed25519 key           ssh: connect to host 172.16.164.143 port 22: Operation timed out
+
+[00:05:47 +331s] RESULT  BLOCKED    attacker cut off at attempt #3 (234 s): ssh_dispatch_run_fatal: Connection to 172.16.164.143 port 22: Operation timed out
+[00:05:53 +337s] RESULT  BLOCKED    Fail2ban (cc-sshd) banned the source after 3 failed authentications: all ports dropped in the firewall forward chain
