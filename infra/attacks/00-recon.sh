@@ -16,13 +16,18 @@
 have nmap || { echo "needs nmap (brew install nmap)"; exit 1; }
 banner "Attack 0 - reconnaissance (nmap)"
 
-step "TCP: all 65535 ports (connect scan)"
-# The firewall drops the closed ports in silence, so nmap waits for a timeout on
-# each one: a plain -p- can take 30-60 min. --max-rtt-timeout bounds that wait
-# per port (not --host-timeout, which discards the whole host's result), so the
-# filtered ports give up fast while the open 22/80/443 still answer at once; with
-# a high --min-rate and each probe sent once the full scan finishes in ~1 min.
-nmap -Pn -sT -p- -T4 --min-rate 5000 --max-retries 0 --max-rtt-timeout 400ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
+step "TCP ports (the firewall drops the closed ones in silence)"
+# A connect scan (-sT) waits on the OS socket timeout for every filtered port,
+# which macOS throttles to ~50/s: a full -p- then takes ~20 min. As root a SYN
+# scan (-sS) sends raw packets that nmap times itself (--max-rtt-timeout), so all
+# 65535 ports finish in well under a minute. Without root, fall back to a connect
+# scan of the 3000 most common ports, which still shows only 22/80/443 answer.
+if [ "$(id -u)" = 0 ]; then
+  SCAN="-sS -p-"; note "root: SYN scan of all 65535 ports"
+else
+  SCAN="-sT --top-ports 3000"; note "not root: connect scan of the 3000 most common ports (run with sudo for all 65535 via SYN)"
+fi
+nmap -Pn $SCAN -T4 --min-rate 5000 --max-retries 0 --max-rtt-timeout 400ms -oN "$WORK/tcp.txt" "$TARGET" | grep -vE '^(Starting|Nmap done|# )'
 open=$(grep -E '^[0-9]+/tcp +open' "$WORK/tcp.txt" | cut -d/ -f1 | tr '\n' ' ')
 [ "${open% }" = "22 80 443" ] && blocked "only 22, 80 and 443 answer; every other port is filtered (dropped, no RST): no database, CA or admin console exposed" \
   || note "open TCP ports: $open"
